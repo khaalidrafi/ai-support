@@ -1,0 +1,117 @@
+export type LanguageCode = 'en' | 'bn' | 'mixed';
+
+export type SupportIntent =
+  | 'greeting'
+  | 'product_inquiry'
+  | 'policy_faq'
+  | 'order_status'
+  | 'complaint_refund'
+  | 'human_handoff'
+  | 'general_other';
+
+export type CustomerSentiment = 'positive' | 'neutral' | 'frustrated';
+
+export type EscalationReason =
+  | 'explicit_human_request'
+  | 'frustrated_sentiment'
+  | 'complaint_refund_intent'
+  | 'missing_rag_context'
+  | 'order_verification_failed'
+  | 'system_timeout_fallback';
+
+export interface ChatRequest {
+  session_id: string;
+  channel_user_id: string;
+  message: string;
+  channel: 'telegram' | 'curl';
+  external_message_id?: string | null;
+  provided_phone?: string | null;
+}
+
+export interface ChatResponse {
+  session_id: string;
+  channel_user_id: string;
+  reply: string;
+  language: LanguageCode;
+  intent: SupportIntent;
+  escalated_to_human: boolean;
+  escalation_reason: EscalationReason | null;
+  cited_sources: string[];
+  injection_suspected: boolean;
+  is_duplicate: boolean;
+  latency_ms: number;
+}
+
+export interface ProductItem {
+  sku: string;
+  name_en: string;
+  name_bn: string;
+  category: string;
+  description_en: string;
+  description_bn: string;
+  price_bdt: number;
+  stock_qty: number;
+}
+
+export interface PolicyChunk {
+  source_filename: string;
+  doc_language: LanguageCode;
+  chunk_index: number;
+  heading: string;
+  content: string;
+}
+
+export interface DemoOrder {
+  order_id: string;
+  channel_user_id: string;
+  customer_phone: string;
+  customer_phone_normalized: string;
+  customer_name: string;
+  status:
+    | 'pending'
+    | 'confirmed'
+    | 'packed'
+    | 'shipped'
+    | 'delivered'
+    | 'cancelled'
+    | 'refunded';
+  total_bdt: number;
+  items_summary: Array<{ sku: string; name: string; qty: number; unit_price_bdt: number }>;
+  tracking_note: string | null;
+  expected_delivery_date: string | null;
+}
+
+export interface ChatLogEntry {
+  id: number;
+  session_id: string;
+  channel_user_id: string;
+  channel: 'telegram' | 'curl';
+  external_message_id: string | null;
+  role: 'user' | 'assistant';
+  message_text: string;
+  language: LanguageCode | null;
+  intent: SupportIntent | null;
+  sentiment: CustomerSentiment | null;
+  injection_suspected: boolean;
+  escalated_to_human: boolean;
+  escalation_reason: EscalationReason | null;
+  cited_sources: string[];
+  is_duplicate: boolean;
+  latency_ms: number | null;
+  created_at: string;
+}
+
+export interface LockoutState {
+  channel: 'telegram' | 'curl';
+  channel_user_id: string;
+  failed_attempts: number;
+  max_attempts: number;
+  locked_until: string | null;
+  is_locked: boolean;
+}
+
+export interface CatalogResponse {
+  products: ProductItem[];
+  policies: PolicyChunk[];
+  orders: DemoOrder[];
+}
