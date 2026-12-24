@@ -1,0 +1,132 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-support}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: ${POSTGRES_DB:-support}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    expose:
+      - "5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-support} -d ${POSTGRES_DB:-support}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  gomodel:
+    # Pin tag or digest after Day-2 pull verification (do not stay on :latest in prod)
+    image: enterpilot/gomodel:${GOMODEL_IMAGE_TAG:-latest}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - gomodel_data:/app/data
+      - ./config/gomodel.yaml:/app/config/config.yaml:ro
+    environment:
+      PORT: "8080"
+      GOMODEL_MASTER_KEY: ${GOMODEL_MASTER_KEY:?GOMODEL_MASTER_KEY is required}
+      SQLITE_PATH: /app/data/gomodel.db
+      CONFIGURED_PROVIDER_MODELS_MODE: allowlist
+      CONFIG_STRICT: "true"
+      GEMINI_API_MODE: native
+      GEMINI_API_KEY: ${GEMINI_API_KEY:?GEMINI_API_KEY is required}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      # Plain integer SECONDS (GoModel crash-loops on "7s" duration strings for these)
+      HTTP_TIMEOUT: "7"
+      HTTP_RESPONSE_HEADER_TIMEOUT: "5"
+      CACHE_REFRESH_INTERVAL: "21600"
+      PROVIDER_RECHECK_INTERVAL: "300"
+      # Go duration strings for RETRY_* / CIRCUIT_BREAKER_*
+      RETRY_MAX_RETRIES: "0"
+      RETRY_INITIAL_BACKOFF: "500ms"
+      CIRCUIT_BREAKER_SCOPE: model
+      CIRCUIT_BREAKER_TIMEOUT: "15s"
+      # Fast failover limited to rate limits and upstream 5xx (never 4xx client errors)
+      FAILOVER_MAX_ATTEMPTS: "2"
+      FAILOVER_RETRY_ON_STATUSES: "429,5xx"
+      LOG_LEVEL: info
+      GOMODEL_DEMO_MODE: "false"
+    healthcheck:
+      # Verified from ENTERPILOT/GoModel Dockerfile (distroless image has no curl/wget)
+      test: ["CMD", "/gomodel", "--health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  fastapi:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    expose:
+      - "8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      gomodel:
+        condition: service_healthy
+    volumes:
+      - ./kb:/app/kb:ro
+      - ./data/catalog:/app/data/catalog:ro
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-support}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:-support}
+      GOMODEL_BASE_URL: http://gomodel:8080/v1
+      GOMODEL_MASTER_KEY: ${GOMODEL_MASTER_KEY:?GOMODEL_MASTER_KEY is required}
+      CHAT_MODEL_ALIAS: ${CHAT_MODEL_ALIAS:-support-chat}
+      ANALYSIS_MODEL_ALIAS: ${ANALYSIS_MODEL_ALIAS:-support-analysis}
+      EMBEDDING_MODEL_ALIAS: ${EMBEDDING_MODEL_ALIAS:-support-embedding}
+      EMBEDDING_DIMENSIONS: "768"
+      MIN_SIMILARITY: ${MIN_SIMILARITY:-0.55}
+      TOTAL_REQUEST_DEADLINE_S: ${TOTAL_REQUEST_DEADLINE_S:-20}
+      CHAT_TIMEOUT_S: ${CHAT_TIMEOUT_S:-8}
+      ANALYSIS_TIMEOUT_S: ${ANALYSIS_TIMEOUT_S:-6}
+      EMBED_TIMEOUT_S: ${EMBED_TIMEOUT_S:-4}
+      DB_TIMEOUT_S: ${DB_TIMEOUT_S:-3}
+      APP_API_KEY: ${APP_API_KEY:?APP_API_KEY is required}
+      ADMIN_API_KEY: ${ADMIN_API_KEY:?ADMIN_API_KEY is required}
+      ALLOW_CURL_CHANNEL: "false"
+      KB_DIR: /app/kb
+      CATALOG_CSV_PATH: /app/data/catalog/products.csv
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3).read()"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  n8n:
+    image: n8nio/n8n:${N8N_IMAGE_TAG:-stable}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5678:5678"
+    depends_on:
+      fastapi:
+        condition: service_healthy
+    volumes:
+      - n8n_data:/home/node/.n8n
+    environment:
+      N8N_HOST: ${N8N_HOST:-localhost}
+      N8N_PORT: "5678"
+      N8N_PROTOCOL: ${N8N_PROTOCOL:-http}
+      WEBHOOK_URL: ${WEBHOOK_URL:-http://localhost:5678/}
+      GENERIC_TIMEZONE: Asia/Dhaka
+      TZ: Asia/Dhaka
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?N8N_ENCRYPTION_KEY is required}
+      N8N_DIAGNOSTICS_ENABLED: "false"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:5678/healthz >/dev/null || exit 1"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+volumes:
+  pgdata:
+  gomodel_data:
+  n8n_data:

@@ -1,0 +1,38 @@
+providers:
+  gemini:
+    type: gemini
+    api_key: ${GEMINI_API_KEY}
+    api_mode: native
+    models:
+      # Replace chat model IDs with your Day-2 verified targets from khaalidrafi/modelfisher
+      - id: gemini-2.5-flash
+        description: Primary free-tier chat/analysis model (verify via modelfisher on Day 2)
+      # Required in allowlist mode because modelfisher strips embedding models
+      - id: gemini-embedding-001
+        description: Pinned 768-dim embedding model (no cross-model failover)
+
+  # Optional secondary chat provider — GoModel drops this provider if GROQ_API_KEY is empty
+  # groq:
+  #   type: groq
+  #   api_key: ${GROQ_API_KEY}
+  #   models:
+  #     - id: <VERIFIED_MODELFISHER_GROQ_ID>
+
+virtual_models:
+  - source: support-chat
+    description: Failover pool for bilingual customer support replies (CHAT_MODEL_ALIAS)
+    strategy: failover
+    targets:
+      - model: gemini/gemini-2.5-flash
+      # - model: groq/<VERIFIED_MODELFISHER_GROQ_ID>
+
+  - source: support-analysis
+    description: Failover pool for Pass-1 structured QueryAnalysis JSON (ANALYSIS_MODEL_ALIAS)
+    strategy: failover
+    targets:
+      - model: gemini/gemini-2.5-flash
+      # - model: groq/<VERIFIED_MODELFISHER_GROQ_ID>
+
+  - source: support-embedding
+    description: Single-model pinned embedding alias — NEVER add cross-model failover
+    target: gemini/gemini-embedding-001

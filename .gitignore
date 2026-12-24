@@ -1,0 +1,40 @@
+# Node / Vite
+node_modules/
+build/
+dist/
+coverage/
+*.log
+
+# Secrets & local environment
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+
+# Python runtime & caches
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Local data, DB volumes & PII fixtures
+data/pgdata/
+data/gomodel/
+data/n8n/
+*.sqlite
+*.sqlite3
+*.db
+*.pid
+local_orders_*.csv
+tmp/
+
+# IDE & OS noise
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
