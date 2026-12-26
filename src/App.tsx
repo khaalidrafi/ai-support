@@ -9,17 +9,29 @@ import { AuditInspector } from './components/AuditInspector';
 import { CatalogView } from './components/CatalogView';
 import { PoliciesView } from './components/PoliciesView';
 import { OrdersView } from './components/OrdersView';
+import { PROOF_CHECK_DEFINITIONS, ProofSuiteView } from './components/ProofSuiteView';
+import { ClientBriefSection } from './components/ClientBriefSection';
+import { buildMarkdownReport, ReportModal } from './components/ReportModal';
+import { ControlPanelView } from './components/ControlPanelView';
 import type {
+  AgentConfig,
   CatalogResponse,
   ChatLogEntry,
   ChatResponse,
+  ConfigResponse,
+  LanguageCode,
+  LockedSafetySpec,
   LockoutState,
+  ProductItem,
+  ProofCheckResult,
 } from './types';
 
-type ActiveView = 'demo' | 'products' | 'policies' | 'orders';
+type ActiveView = 'demo' | 'control' | 'proof' | 'products' | 'policies' | 'orders';
 
 const NAV_ITEMS: Array<{ id: ActiveView; label: string }> = [
   { id: 'demo', label: 'Live Demo' },
+  { id: 'control', label: 'Control Panel' },
+  { id: 'proof', label: 'Proof Suite' },
   { id: 'products', label: 'Products' },
   { id: 'policies', label: 'Policies' },
   { id: 'orders', label: 'Test Orders' },
@@ -33,6 +45,25 @@ const INITIAL_LOCKOUT: LockoutState = {
   locked_until: null,
   is_locked: false,
 };
+
+function buildInitialProofResults(): Record<string, ProofCheckResult> {
+  const map: Record<string, ProofCheckResult> = {};
+  for (const def of PROOF_CHECK_DEFINITIONS) {
+    map[def.id] = {
+      id: def.id,
+      title: def.title,
+      category: def.category,
+      businessValue: def.businessValue,
+      assertionSummary: def.assertionSummary,
+      status: 'idle',
+      latencyMs: null,
+      detail: '',
+      rawResponse: null,
+      ranAt: null,
+    };
+  }
+  return map;
+}
 
 export default function App() {
   const [view, setView] = useState<ActiveView>('demo');
@@ -49,12 +80,27 @@ export default function App() {
   const [lastSent, setLastSent] = useState<{ message: string; externalId: string } | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [proofResults, setProofResults] = useState<Record<string, ProofCheckResult>>(
+    buildInitialProofResults,
+  );
+  const [runningAllProof, setRunningAllProof] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
+  const [agentConfig, setAgentConfig] = useState<AgentConfig | null>(null);
+  const [lockedSafety, setLockedSafety] = useState<LockedSafetySpec | null>(null);
 
   useEffect(() => {
     fetch('/api/catalog')
       .then((res) => (res.ok ? res.json() : Promise.reject(new Error('Failed to load catalog'))))
       .then((data: CatalogResponse) => setCatalog(data))
       .catch(() => setError('Could not load store catalog from the server.'));
+
+    fetch('/api/config')
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error('Failed to load config'))))
+      .then((data: ConfigResponse) => {
+        setAgentConfig(data.config);
+        setLockedSafety(data.locked);
+      })
+      .catch(() => {});
   }, []);
 
   const fetchThread = useCallback(async (uid: string, sid: string) => {
@@ -97,7 +143,8 @@ export default function App() {
     async (message: string, replayExternalId?: string) => {
       setError(null);
       setLoading(true);
-      const externalId = replayExternalId ?? `msg-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const externalId =
+        replayExternalId ?? `msg-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       try {
         const res = await fetch('/api/chat', {
           method: 'POST',
@@ -157,6 +204,150 @@ export default function App() {
     }
   }, [channelUserId, sessionId]);
 
+  const runProofCheck = useCallback(
+    async (id: string) => {
+      const def = PROOF_CHECK_DEFINITIONS.find((item) => item.id === id);
+      if (!def) return;
+      setProofResults((prev) => ({
+        ...prev,
+        [id]: { ...prev[id], status: 'running', detail: 'Sending isolated live request...' },
+      }));
+      try {
+        const outcome = await def.run();
+        setProofResults((prev) => ({
+          ...prev,
+          [id]: {
+            ...prev[id],
+            status: outcome.passed ? 'passed' : 'failed',
+            latencyMs: outcome.latencyMs,
+            detail: outcome.detail,
+            rawResponse: outcome.rawResponse,
+            ranAt: new Date().toISOString(),
+          },
+        }));
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Request failed';
+        setProofResults((prev) => ({
+          ...prev,
+          [id]: {
+            ...prev[id],
+            status: 'error',
+            latencyMs: null,
+            detail: `Live check could not complete: ${msg}`,
+            rawResponse: null,
+            ranAt: new Date().toISOString(),
+          },
+        }));
+      }
+      if (id === 'verified-order') {
+        await fetchThread(channelUserId, sessionId);
+      }
+    },
+    [channelUserId, sessionId, fetchThread],
+  );
+
+  const runAllProofChecks = useCallback(
+    async (includeModelChecks: boolean) => {
+      setRunningAllProof(true);
+      try {
+        const targets = PROOF_CHECK_DEFINITIONS.filter((d) => includeModelChecks || !d.usesModel);
+        for (const def of targets) {
+          await runProofCheck(def.id);
+        }
+      } finally {
+        setRunningAllProof(false);
+      }
+    },
+    [runProofCheck],
+  );
+
+  const handleDownloadReport = useCallback(() => {
+    const markdown = buildMarkdownReport(logs, proofResults);
+    const blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `ai-support-demo-report-${new Date().toISOString().slice(0, 10)}.md`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
+    URL.revokeObjectURL(url);
+  }, [logs, proofResults]);
+
+  const handleSaveConfig = useCallback(async (next: AgentConfig) => {
+    const res = await fetch('/api/config', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(next),
+    });
+    const data = (await res.json()) as ConfigResponse & { error?: string };
+    if (!res.ok) throw new Error(data.error || 'Failed to save settings.');
+    setAgentConfig(data.config);
+    setLockedSafety(data.locked);
+  }, []);
+
+  const handleResetConfigAll = useCallback(
+    async (opts: { reset_catalog?: boolean; reset_policies?: boolean }) => {
+      const res = await fetch('/api/config/reset', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(opts),
+      });
+      const data = (await res.json()) as ConfigResponse & { catalog: CatalogResponse };
+      if (!res.ok) throw new Error('Failed to reset settings.');
+      setAgentConfig(data.config);
+      setLockedSafety(data.locked);
+      setCatalog(data.catalog);
+    },
+    [],
+  );
+
+  const handleSaveProduct = useCallback(async (item: ProductItem) => {
+    const res = await fetch('/api/products', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(item),
+    });
+    const data = (await res.json()) as { products?: ProductItem[]; error?: string };
+    if (!res.ok || !data.products) throw new Error(data.error || 'Failed to save product.');
+    setCatalog((prev) => ({ ...prev, products: data.products! }));
+  }, []);
+
+  const handleDeleteProduct = useCallback(async (sku: string) => {
+    const res = await fetch(`/api/products/${encodeURIComponent(sku)}`, { method: 'DELETE' });
+    const data = (await res.json()) as { products?: ProductItem[] };
+    if (res.ok && data.products) {
+      setCatalog((prev) => ({ ...prev, products: data.products! }));
+    }
+  }, []);
+
+  const handleSavePolicy = useCallback(
+    async (payload: {
+      source_filename: string;
+      doc_language: LanguageCode;
+      heading: string;
+      content: string;
+    }) => {
+      const res = await fetch('/api/policies', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = (await res.json()) as { policies?: CatalogResponse['policies']; error?: string };
+      if (!res.ok || !data.policies) throw new Error(data.error || 'Failed to save policy.');
+      setCatalog((prev) => ({ ...prev, policies: data.policies! }));
+    },
+    [],
+  );
+
+  const handleDeletePolicy = useCallback(async (filename: string) => {
+    const res = await fetch(`/api/policies/${encodeURIComponent(filename)}`, { method: 'DELETE' });
+    const data = (await res.json()) as { policies?: CatalogResponse['policies'] };
+    if (res.ok && data.policies) {
+      setCatalog((prev) => ({ ...prev, policies: data.policies! }));
+    }
+  }, []);
+
   const handleLaunchFromSubView = (message: string) => {
     setView('demo');
     void sendMessage(message);
@@ -198,11 +389,10 @@ export default function App() {
           <div className="shrink-0">
             <button
               type="button"
-              onClick={handleReset}
-              disabled={loading}
-              className="px-4 py-2 text-xs font-medium text-white bg-ink hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
+              onClick={() => setReportOpen(true)}
+              className="px-4 py-2 text-xs font-medium text-white bg-ink hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
             >
-              Reset Demo
+              Share Summary
             </button>
           </div>
         </div>
@@ -227,17 +417,43 @@ export default function App() {
       <main className="flex-1 max-w-[1360px] w-full mx-auto px-6 py-8">
         {view === 'demo' && (
           <div className="space-y-6">
-            <div className="max-w-2xl">
-              <h1 className="text-3xl font-semibold tracking-tight text-ink">
-                Bilingual customer support with enforced guardrails
-              </h1>
-              <p className="text-sm md:text-base leading-relaxed text-ink-secondary mt-2">
-                Test grounded Bangla and English answers, exact policy citations, dual-factor order
-                verification with 2-attempt lockout, and deterministic escalation to human support.
-              </p>
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+              <div className="max-w-2xl">
+                <h1 className="text-3xl font-semibold tracking-tight text-ink">
+                  Bilingual AI support built for real store operations
+                </h1>
+                <p className="text-sm md:text-base leading-relaxed text-ink-secondary mt-2">
+                  Test live English and বাংলা conversations with exact policy citations, dual-factor
+                  order verification, prompt-injection defense, and deterministic human handoff.
+                </p>
+                {agentConfig && (
+                  <p className="text-xs text-ink-muted mt-2.5">
+                    Active profile: <span className="font-medium text-ink">{agentConfig.store_name}</span>
+                    {' · '}
+                    <span className="capitalize">{agentConfig.reply_tone}</span> tone
+                    {' · '}
+                    <span className="capitalize">{agentConfig.reply_length}</span> replies
+                    {' · '}
+                    <button
+                      type="button"
+                      onClick={() => setView('control')}
+                      className="text-accent hover:text-accent-hover underline underline-offset-4"
+                    >
+                      Customize in Control Panel
+                    </button>
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setView('proof')}
+                className="self-start md:self-auto px-4 py-2 text-xs font-medium text-accent bg-accent-soft border border-border hover:border-accent rounded-lg transition-colors whitespace-nowrap shrink-0"
+              >
+                Run live Proof Suite
+              </button>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_380px] gap-6 items-start">
+            <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_390px] gap-6 items-start">
               <ChatWorkspace
                 logs={logs}
                 loading={loading}
@@ -272,7 +488,41 @@ export default function App() {
                 }}
               />
             </div>
+
+            <ClientBriefSection
+              logs={logs}
+              proofResults={proofResults}
+              onOpenProofSuite={() => setView('proof')}
+              onOpenSummary={() => setReportOpen(true)}
+            />
           </div>
+        )}
+
+        {view === 'control' && (
+          <ControlPanelView
+            config={agentConfig}
+            locked={lockedSafety}
+            products={catalog.products}
+            policies={catalog.policies}
+            onSaveConfig={handleSaveConfig}
+            onResetAll={handleResetConfigAll}
+            onSaveProduct={handleSaveProduct}
+            onDeleteProduct={handleDeleteProduct}
+            onSavePolicy={handleSavePolicy}
+            onDeletePolicy={handleDeletePolicy}
+            onTestPrompt={handleLaunchFromSubView}
+          />
+        )}
+
+        {view === 'proof' && (
+          <ProofSuiteView
+            results={proofResults}
+            runningAll={runningAllProof}
+            onRunOne={(id) => void runProofCheck(id)}
+            onRunAll={(includeModel) => void runAllProofChecks(includeModel)}
+            onClearResults={() => setProofResults(buildInitialProofResults())}
+            onDownloadReport={handleDownloadReport}
+          />
         )}
 
         {view === 'products' && (
@@ -294,10 +544,18 @@ export default function App() {
 
       <footer className="border-t border-border bg-surface">
         <div className="max-w-[1360px] mx-auto px-6 py-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs text-ink-muted">
-          <span>AI Support · Interactive demo aligned with the Docker backend contracts</span>
+          <span>AI Support · Interactive client demo aligned with production backend contracts</span>
           <span>Synthetic test catalog and orders — no real customer data</span>
         </div>
       </footer>
+
+      <ReportModal
+        open={reportOpen}
+        logs={logs}
+        proofResults={proofResults}
+        onClose={() => setReportOpen(false)}
+        onDownloadMarkdown={handleDownloadReport}
+      />
     </div>
   );
 }

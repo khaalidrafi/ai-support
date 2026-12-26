@@ -115,3 +115,58 @@ export interface CatalogResponse {
   policies: PolicyChunk[];
   orders: DemoOrder[];
 }
+
+export type ProofCheckStatus = 'idle' | 'running' | 'passed' | 'failed' | 'error';
+
+export interface ProofCheckResult {
+  id: string;
+  title: string;
+  category: 'security' | 'reliability' | 'escalation' | 'bilingual';
+  businessValue: string;
+  assertionSummary: string;
+  status: ProofCheckStatus;
+  latencyMs: number | null;
+  detail: string;
+  rawResponse: ChatResponse | null;
+  ranAt: string | null;
+}
+
+export type ReplyTone = 'professional' | 'friendly' | 'concise';
+export type LanguageMode = 'auto' | 'bn_preferred' | 'en_preferred';
+export type ReplyLength = 'short' | 'balanced' | 'detailed';
+
+export interface AgentConfig {
+  store_name: string;
+  reply_tone: ReplyTone;
+  language_mode: LanguageMode;
+  reply_length: ReplyLength;
+  max_rag_chunks: number;
+  greeting_en: string;
+  greeting_bn: string;
+  out_of_scope_en: string;
+  out_of_scope_bn: string;
+  handoff_eta_en: string;
+  handoff_eta_bn: string;
+}
+
+export interface LockedSafetySpec {
+  model_aliases: {
+    chat: string;
+    analysis: string;
+    embedding: string;
+  };
+  order_id_pattern: string;
+  bd_phone_pattern: string;
+  lockout_policy: string;
+  history_window: number;
+  allow_curl_channel: boolean;
+  embedding_dimensions: number;
+  escalation_trigger_count: number;
+}
+
+export interface ConfigResponse {
+  config: AgentConfig;
+  locked: LockedSafetySpec;
+}
+
+
