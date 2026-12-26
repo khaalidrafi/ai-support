@@ -1,0 +1,39 @@
+name: Commit Message Guard
+
+on:
+  pull_request:
+    branches: [main, ai/main]
+  push:
+    branches:
+      - 'ai/**'
+
+jobs:
+  commit-msg-guard:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository with agent-team-ci submodule
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: recursive
+
+      - name: Run agent-team-ci commit message guard
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_SHA: ${{ github.sha }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            RANGE="${PR_BASE_SHA}..${PR_HEAD_SHA}"
+          else
+            if [ "$PUSH_BEFORE" = "0000000000000000000000000000000000000000" ] || [ -z "$PUSH_BEFORE" ]; then
+              git rev-parse --verify origin/ai/main >/dev/null 2>&1 && RANGE="origin/ai/main..HEAD" || RANGE="origin/main..HEAD"
+            else
+              RANGE="${PUSH_BEFORE}..${PUSH_SHA}"
+            fi
+          fi
+          echo "Checking commit range: $RANGE"
+          bash ci/bin/commit_msg_guard.sh "$RANGE"
