@@ -1,0 +1,59 @@
+#+TITLE: AI Support — Code Review & Compliance Audit
+#+STARTUP: overview
+
+* Compliance Audit (2026-12-26, Incoming Tech Lead — Gemini 4 Helium @ AI Studio)
+** DONE Dual-law bootstrap & branch hygiene
+- Cloned =khaalidrafi/ai-support= (=main@cbc7dd6=) and =khaalidrafi/agent-team-ci= (=main@4a206ae=).
+- Checked for =agent-team/TODOS= and open issues in =ai-support= (none present yet).
+- Created =ai/main= at =cbc7dd6= and isolated all edits on =ai/compliance--gh_aistudio=.
+- Mounted =khaalidrafi/agent-team-ci= as =ci/= submodule per =templates/INTEGRATION.md= (and excluded =ci/= in =tsconfig.json=).
+- Added =.github/workflows/commit-guard.yml= to gate merges with =ci/bin/commit_msg_guard.sh=.
+- Reviewed and fast-forward merged =ai/compliance--gh_aistudio= into =ai/main=.
+
+** DONE Rebuilt =ai/main= commit history with =Powered-by:= and one model per commit
+- Dropped pre-existing =8c8d6bb= from =ai/main= because it held AI Studio's auto-generated export banner (=Built with AI Studio=), not Owner-written code.
+- Updated =khaalidrafi/agent-team-ci= (=ai/main@c194777=) so platform/harness uses =Powered-by:=, =Co-authored-by:= is reserved for =Khalid Rafi <khaalidrafi@gmail.com>=, and >1 =Co-authored-by:= fails =commit_msg_guard.sh= / =repo_audit.py=.
+- Rebuilt =ai-support= =ai/main= into 8 single-scope commits (1 model per commit, zero mixed-agent co-author trailers), pinning =ci/= to =c194777=.
+- Pending external member re-attribution (no pre-patch diffs available in this sandbox): =Claude Sonnet 5.6= (14 Turn-1 patches in =AGENTS.md=, =db/schema.sql=, =app/schemas.py=) and =Gemini Flash 3.8= (if its =AGENTS.md= rename diff differs from the current file).
+
+** DONE Layer A security & contract fixes (=server.ts=, =.gitignore=)
+- Fixed: =server.ts= previously accepted =channel='curl'= on =/api/logs=, =/api/reset=, and =/api/chat= without checking =ALLOW_CURL_CHANNEL= (and coerced unknown values to ='telegram'=). Now enforces =400= on invalid channels and =403= on ='curl'= unless =ALLOW_CURL_CHANNEL=true=.
+- Fixed: =server.ts= hardcoded =model: 'gemini-helium'= twice. Now reads =DEMO_GEMINI_MODEL= env var with safe fallback.
+- Fixed: =server.ts= error logging now masks BD phone digits via =maskPhoneForLog()=.
+- Fixed: =.gitignore= now excludes =*private-key*= and =public/assets/aistudio/= so uploaded keys/briefs cannot be committed.
+
+** TODO Critical Owner Action — Rotate & Remove Uploaded GitHub App Private Key
+- The uploaded private key was saved under =public/assets/aistudio/= in the AI Studio workspace (Vite copies =public/= into =dist/=).
+- Action required: rotate the GitHub App private key once GitHub pushes finish, and remove it from =public/=. It is NOT committed to =khaalidrafi/ai-support=.
+
+** TODO Low Severity — =fleet_mech_audit.py= (=deps:no_lock=)
+- =fleet_mech_audit.py= reported =package.json without a lockfile= (=no package-lock.json=).
+- Sync =bun.lock= or generate =package-lock.json= when updating Node dependencies.
+
+** TODO CI Execution Model (No Local Linux Host)
+- Owner confirmed there is no local Linux host for Docker/Compose runs.
+- This AI Studio sandbox runs unprivileged (=appuser=, Node =v22.24.0=, Python =3.11.2=, no Docker/Compose/=pytest=).
+- Plan: run Layer B Docker Compose, Python 3.12 =pytest= suites, and =smoke_curl.sh= via GitHub Actions CI runners (plus pure-unit checks where possible in sandbox).
+
+* Crucial Code Surfaces for Human Review
+** TODO Review Layer B Locked Contracts before Thread 2/3 handoff
+- =db/schema.sql=: verify =CHECK= regexes, HNSW index params, =chk_chat_logs_escalation_pair=, and =uq_chat_logs_user_ext_msg=.
+- =app/schemas.py=: confirm =QueryAnalysis= tolerance (=extra="ignore"=) vs strictness on =ChatRequest=/=ChatResponse= (=extra="forbid"=).
+- =config/gomodel.yaml=: verify Day-2 =modelfisher= chat model IDs while keeping =support-embedding= strictly pinned to =gemini/gemini-embedding-001=.
+
+** TODO Review Layer A =server.ts= before sharing live demo URL
+- Confirm demo uses synthetic data only and =ALLOW_CURL_CHANNEL= stays unset/=false= on public preview URLs.
+- Verify =server.ts= is excluded from any client production deployment package.
+
+* Sprint Execution Queue (Slice 1 — Presentation Dec 31, 2026)
+** TODO Thread 2 (AI Studio Backend Engineer): Core FastAPI Stack
+- =Dockerfile=, =requirements.txt=, =app/main.py=, =app/db.py=, =app/rag.py=, =app/llm.py=, =app/escalation.py=.
+** TODO Thread 3 (DeepSeek @ WorkBuddy): Integration, Data & n8n
+- =scripts/smoke_gomodel.py=, =scripts/ingest_kb.py=, =kb/*=, =data/catalog/products.csv=, =db/seed.sql=, =n8n/*.json=.
+** TODO Independent QA (Claude Sonnet 5.6 @ claude.ai): Blind Adversarial Suite
+- =tests/test_security.py=, =tests/test_escalation.py=, =tests/test_rag_and_lang.py=, =scripts/smoke_curl.sh=.
+** TODO Integration Run Order
+1. Run =scripts/smoke_gomodel.py= to verify upstream keys and models.
+2. Pin GoModel image digest and virtual model targets in =docker-compose.yml= / =config/gomodel.yaml=.
+3. Load =db/seed.sql= and run =scripts/ingest_kb.py=.
+4. Execute independent QA =pytest= suite and =scripts/smoke_curl.sh=.

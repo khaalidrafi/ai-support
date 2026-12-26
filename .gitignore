@@ -11,6 +11,8 @@ coverage/
 !.env.example
 *.pem
 *.key
+*private-key*
+public/assets/aistudio/
 secrets/
 
 # Python runtime & caches
