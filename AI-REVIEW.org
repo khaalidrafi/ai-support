@@ -1,75 +1,65 @@
-#+TITLE: AI Support — Code Review & Compliance Audit
-#+STARTUP: overview
+#+TITLE: AI Support — Human Code Review Backlog
+#+STARTUP: content
 
-* Compliance Audit (2026-12-26, Incoming Tech Lead — Gemini 4 Helium @ AI Studio)
-** DONE Dual-law bootstrap & branch hygiene
-- Cloned =khaalidrafi/ai-support= (=main@cbc7dd6=) and =khaalidrafi/agent-team-ci= (=main@4a206ae=).
-- Checked for =agent-team/TODOS= and open issues in =ai-support= (none present yet).
-- Created =ai/main= at =cbc7dd6= and isolated all edits on =ai/compliance--gh_aistudio=.
-- Mounted =khaalidrafi/agent-team-ci= as =ci/= submodule per =templates/INTEGRATION.md= (and excluded =ci/= in =tsconfig.json=).
-- Added =.github/workflows/commit-guard.yml= to gate merges with =ci/bin/commit_msg_guard.sh=.
-- Reviewed and fast-forward merged =ai/compliance--gh_aistudio= into =ai/main=.
+* About this file
+Per global AGENTS.md, AI-REVIEW.org is STRICTLY for items that humans must
+review and mark DONE, containing suggestions and review items flagged by agents.
+Agents MUST NEVER log their own tasks here or mark items DONE. Only humans
+review the code surfaces below and mark them DONE.
 
-** DONE Rebuilt =ai/main= commit history with =Powered-by:= and one model per commit
-- Dropped pre-existing =8c8d6bb= from =ai/main= because it held AI Studio's auto-generated export banner (=Built with AI Studio=), not Owner-written code.
-- Updated =khaalidrafi/agent-team-ci= (=ai/main@c194777=) so platform/harness uses =Powered-by:=, =Co-authored-by:= is reserved for =Khalid Rafi <khaalidrafi@gmail.com>=, and >1 =Co-authored-by:= fails =commit_msg_guard.sh= / =repo_audit.py=.
-- Rebuilt =ai-support= =ai/main= into 8 single-scope commits (1 model per commit, zero mixed-agent co-author trailers), pinning =ci/= to =c194777=.
-- Confirmed with =Claude Sonnet 5.6= (2026-12-26): its Turn-1 review was text-only instructions (not an original diff), so no retroactive Turn-1 Claude commit is fabricated on =ai/main=.
+* Critical Security & Credential Hygiene (Suggested for Owner Review)
+** TODO Rotate and remove uploaded GitHub App private key
+- File: =public/assets/aistudio/khalid-s-slave.2026-12-25.private-key_6e4d5abc.txt=
+- Rationale: The GitHub App private key provided during sandbox setup sits in =public/assets/aistudio/=. Vite serves the =public/= directory statically in production builds. The key is in =.gitignore= and was never committed to Git, but should be revoked/rotated on GitHub and deleted from =public/= once git pushes are concluded.
+- Verification: Confirm key revocation in GitHub App settings and delete local file.
 
-** DONE Fixed Unicode =\d= bug in =app/schemas.py= (surfaced by Claude Sonnet 5.6 audit)
-- Python's =\d= matches Bangla (=০-৯=) and Arabic-Indic digits, whereas PostgreSQL =[0-9]= in =db/schema.sql= rejects them.
-- Updated =ORDER_ID_PATTERN=, =BD_PHONE_PATTERN=, and =OrderLookupInput= patterns to explicit ASCII =[0-9]=, and normalized Bangla digits to ASCII inside =QueryAnalysis.validate_or_clear_order_id=.
+** TODO Review demo channel isolation and curl access controls
+- File: =server.ts=
+- Rationale: Layer A Express demo server serves public preview URLs. Verify =ALLOW_CURL_CHANNEL= defaults to =false=, and that any non-whitelisted channel or unapproved =curl= request receives an immediate 400/403 without touching business logic or logs.
+- Verification: Test =/api/chat= with =channel: "curl"= without =ALLOW_CURL_CHANNEL=true= set and confirm 403 response.
 
-** DONE Submodule =ci/= explicitly tracks =agent-team-ci= =ai/main=
-- =.gitmodules= now sets =branch = ai/main= and pins =ci/= to =c194777= (enforcing =Powered-by:= and single-model commits). No merge to =agent-team-ci= =main= required.
+* Database & Schema Invariants (Suggested for Owner Review)
+** TODO Review PostgreSQL schema, constraints, and pgvector indexes in db/schema.sql
+- File: =db/schema.sql=
+- Rationale: Layer B core database contract. Must load cleanly twice on PostgreSQL 16 with pgvector and enforce all security boundaries at the DB level.
+- Verification:
+  - Phone format constraint: =chk_orders_customer_phone= and =chk_chat_logs_customer_phone= enforce ASCII =^8801[3-9][0-9]{8}$=.
+  - Order ID format constraint: =chk_orders_order_id= enforces ASCII =^ORD-[0-9]{3,10}$=.
+  - Escalation state pair: =chk_chat_logs_escalation_pair= guarantees =escalation_reason= is non-null if and only if =escalated_to_human= is TRUE.
+  - Rate limiting & lockout: =order_verification_attempts= composite unique constraint on =(channel, channel_user_id)=.
+  - Claim-first idempotency: unique partial index =uq_chat_logs_user_ext_msg= on =(channel, channel_user_id, external_message_id) WHERE role = 'user'=.
+  - Vector search: =vector_cosine_ops= index on =knowledge_chunks.embedding= with 768 dimensions matching =gemini-embedding-001=.
 
-** DONE Layer A security & contract fixes (=server.ts=, =.gitignore=)
-- Fixed: =server.ts= previously accepted =channel='curl'= on =/api/logs=, =/api/reset=, and =/api/chat= without checking =ALLOW_CURL_CHANNEL= (and coerced unknown values to ='telegram'=). Now enforces =400= on invalid channels and =403= on ='curl'= unless =ALLOW_CURL_CHANNEL=true=.
-- Fixed: =server.ts= hardcoded =model: 'gemini-helium'= twice. Now reads =DEMO_GEMINI_MODEL= env var with safe fallback.
-- Fixed: =server.ts= error logging now masks BD phone digits via =maskPhoneForLog()=.
-- Fixed: =.gitignore= now excludes =*private-key*= and =public/assets/aistudio/= so uploaded keys/briefs cannot be committed.
+* Python Service Contracts (Suggested for Owner Review)
+** TODO Review Pydantic v2 schemas in app/schemas.py
+- File: =app/schemas.py=
+- Rationale: Input/output validation boundary between upstream channels (n8n, webhooks) and downstream database/LLM services.
+- Verification:
+  - =QueryAnalysis=: confirms =extra="ignore"= so extra LLM keys do not break JSON parsing; confirm =validate_or_clear_order_id= normalizes Bangla digits to ASCII and coerces invalid patterns to =None=.
+  - =ChatRequest=, =OrderLookupInput=, and =ChatResponse=: confirm strict =extra="forbid"= to reject unexpected injection payloads.
+  - Escalation invariant: confirm =enforce_escalation_invariant= model validator mirrors PostgreSQL =chk_chat_logs_escalation_pair= exactly.
 
-** DONE Global law updated & local AGENTS.md deduplicated (2026-12-28)
-- Added constitutional rule to global =agent-team-ci= (=ai/main@3e2208a=): local =AGENTS.md= files must never repeat global laws (branching, commit format, trailers, author identity, CI policy, English-only rules).
-- Updated =ci/= submodule in =ai-support= to =3e2208a=.
-- Cleaned local =AGENTS.md= in =ai-support=, removing redundant workflow, branching, trailer, and English-only repetitions while strictly preserving repo-specific architecture, domain boundaries, and contracts.
+* Model Gateway & Modelfisher Configuration (Suggested for Owner Review)
+** TODO Review virtual model aliases and routing in config/gomodel.yaml
+- File: =config/gomodel.yaml=
+- Rationale: LLM routing configuration tested via =khaalidrafi/modelfisher= and executed by GoModel.
+- Verification:
+  - =support-chat= and =support-analysis= failover pools.
+  - =support-embedding= points strictly to a single pinned model (=gemini/gemini-embedding-001=) with zero cross-model failover (to prevent mixed vector spaces).
+  - Timeout parameters use plain integer seconds for =HTTP_TIMEOUT= and =HTTP_RESPONSE_HEADER_TIMEOUT= (avoiding Go duration strings like ="7s"= that cause GoModel crash-loops).
 
-** DONE Tech stack includes khaalidrafi/modelfisher & corrected embedding rule (2026-12-28)
-- Tech stack permanently includes =khaalidrafi/modelfisher= (developed by Owner) alongside GoModel across =README.md=, =HUMANS.md=, =AGENTS.md=, =config/gomodel.yaml=, and demo UI surfaces.
-- Struck incorrect claim that "modelfisher excludes embeddings": Owner develops =modelfisher= and can add embedding support. Clarified that the invariant is simply no cross-model failover across incompatible embedding model families (to avoid invalidating vector spaces without re-ingesting).
+* Build & Deployment Architecture (Suggested for Owner Review)
+** TODO Verify Layer A server.ts exclusion from client deliverables
+- Files: =server.ts=, =server/data.ts=
+- Rationale: Layer A is strictly a high-conversion interactive demo with in-memory synthetic state for prospective clients. It must never be bundled into the Layer B client delivery package.
+- Verification: Confirm client delivery scripts and Docker Compose packages package only FastAPI, PostgreSQL, n8n, and GoModel.
 
-** TODO Critical Owner Action — Rotate & Remove Uploaded GitHub App Private Key
-- The uploaded private key was saved under =public/assets/aistudio/= in the AI Studio workspace (Vite copies =public/= into =dist/=).
-- Action required: rotate the GitHub App private key once GitHub pushes finish, and remove it from =public/=. It is NOT committed to =khaalidrafi/ai-support=.
+** TODO Confirm GitHub CI runner plan for Layer B execution (No Local Linux Host)
+- Files: =.github/workflows/commit-guard.yml=, =docker-compose.yml=
+- Rationale: The Owner confirmed there is no local Linux host. Docker Compose, Python 3.12, and pytest suites must run in GitHub Actions CI runners.
+- Verification: Review GitHub Actions workflow designs before merging Phase 2 backend implementations.
 
-** TODO Low Severity — =fleet_mech_audit.py= (=deps:no_lock=)
-- =fleet_mech_audit.py= reported =package.json without a lockfile= (=no package-lock.json=).
-- Sync =bun.lock= or generate =package-lock.json= when updating Node dependencies.
-
-** TODO CI Execution Model (No Local Linux Host)
-- Owner confirmed there is no local Linux host for Docker/Compose runs.
-- This AI Studio sandbox runs unprivileged (=appuser=, Node =v22.24.0=, Python =3.11.2=, no Docker/Compose/=pytest=).
-- Plan: run Layer B Docker Compose, Python 3.12 =pytest= suites, and =smoke_curl.sh= via GitHub Actions CI runners (plus pure-unit checks where possible in sandbox).
-
-* Crucial Code Surfaces for Human Review
-** TODO Review Layer B Locked Contracts before Thread 2/3 handoff
-- =db/schema.sql=: verify =CHECK= regexes, HNSW index params, =chk_chat_logs_escalation_pair=, and =uq_chat_logs_user_ext_msg=.
-- =app/schemas.py=: confirm =QueryAnalysis= tolerance (=extra="ignore"=) vs strictness on =ChatRequest=/=ChatResponse= (=extra="forbid"=).
-- =config/gomodel.yaml=: verify Day-2 =modelfisher= chat model IDs while keeping =support-embedding= strictly pinned to =gemini/gemini-embedding-001=.
-
-** TODO Review Layer A =server.ts= before sharing live demo URL
-- Confirm demo uses synthetic data only and =ALLOW_CURL_CHANNEL= stays unset/=false= on public preview URLs.
-- Verify =server.ts= is excluded from any client production deployment package.
-
-* Sprint Execution Queue (Slice 1 — Presentation Dec 31, 2026)
-** TODO Thread 2 (AI Studio Backend Engineer): Core FastAPI Stack
-- =Dockerfile=, =requirements.txt=, =app/main.py=, =app/db.py=, =app/rag.py=, =app/llm.py=, =app/escalation.py=.
-** TODO Thread 3 (DeepSeek @ WorkBuddy): Integration, Data & n8n
-- =scripts/smoke_gomodel.py=, =scripts/ingest_kb.py=, =kb/*=, =data/catalog/products.csv=, =db/seed.sql=, =n8n/*.json=.
-** TODO Independent QA (Claude Sonnet 5.6 @ claude.ai): Blind Adversarial Suite
-- =tests/test_security.py=, =tests/test_escalation.py=, =tests/test_rag_and_lang.py=, =scripts/smoke_curl.sh=.
-** TODO Integration Run Order
-1. Run =scripts/smoke_gomodel.py= to verify upstream keys and models.
-2. Pin GoModel image digest and virtual model targets in =docker-compose.yml= / =config/gomodel.yaml=.
-3. Load =db/seed.sql= and run =scripts/ingest_kb.py=.
-4. Execute independent QA =pytest= suite and =scripts/smoke_curl.sh=.
+** TODO Audit package.json lockfile status (deps:no_lock low finding)
+- Files: =package.json=, =bun.lock=
+- Rationale: =fleet_mech_audit.py= flags =package.json= when =package-lock.json= is absent. The sandbox uses =bun.lock=.
+- Verification: Decide whether to generate and commit =package-lock.json= alongside =bun.lock= for npm compatibility.
