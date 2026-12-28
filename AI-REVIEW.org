@@ -20,8 +20,8 @@
 - Python's =\d= matches Bangla (=০-৯=) and Arabic-Indic digits, whereas PostgreSQL =[0-9]= in =db/schema.sql= rejects them.
 - Updated =ORDER_ID_PATTERN=, =BD_PHONE_PATTERN=, and =OrderLookupInput= patterns to explicit ASCII =[0-9]=, and normalized Bangla digits to ASCII inside =QueryAnalysis.validate_or_clear_order_id=.
 
-** TODO Reminder — Merge =agent-team-ci= =ai/main@c194777= into =main=
-- =agent-team-ci= =main@4a206ae= still holds the legacy two-=Co-authored-by:= wording; merge =ai/main@c194777= when ready so default-branch readers see the =Powered-by:= rule.
+** DONE Submodule =ci/= explicitly tracks =agent-team-ci= =ai/main=
+- =.gitmodules= now sets =branch = ai/main= and pins =ci/= to =c194777= (enforcing =Powered-by:= and single-model commits). No merge to =agent-team-ci= =main= required.
 
 ** DONE Layer A security & contract fixes (=server.ts=, =.gitignore=)
 - Fixed: =server.ts= previously accepted =channel='curl'= on =/api/logs=, =/api/reset=, and =/api/chat= without checking =ALLOW_CURL_CHANNEL= (and coerced unknown values to ='telegram'=). Now enforces =400= on invalid channels and =403= on ='curl'= unless =ALLOW_CURL_CHANNEL=true=.
