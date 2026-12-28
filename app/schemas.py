@@ -10,8 +10,11 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-ORDER_ID_PATTERN = re.compile(r"^ORD-\d{3,10}$")
-BD_PHONE_PATTERN = re.compile(r"^8801[3-9]\d{8}$")
+# Use ASCII [0-9] (not \d, which matches Bangla/Arabic-Indic digits in Python 3)
+# so Pydantic matches PostgreSQL CHECK constraints in db/schema.sql verbatim.
+BANGLA_TO_ASCII_DIGITS = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
+ORDER_ID_PATTERN = re.compile(r"^ORD-[0-9]{3,10}$")
+BD_PHONE_PATTERN = re.compile(r"^8801[3-9][0-9]{8}$")
 
 
 class LanguageCode(str, Enum):
@@ -89,7 +92,7 @@ class QueryAnalysis(BaseModel):
     )
     extracted_order_id: str | None = Field(
         default=None,
-        description="Validated as ^ORD-\\d{3,10}$; malformed values coerce safely to None.",
+        description="Normalized from Bangla digits and validated as ^ORD-[0-9]{3,10}$; malformed values coerce to None.",
     )
     extracted_phone: str | None = Field(default=None, max_length=32)
     search_query: str = Field(
@@ -102,10 +105,10 @@ class QueryAnalysis(BaseModel):
     @field_validator("extracted_order_id", mode="before")
     @classmethod
     def validate_or_clear_order_id(cls, value: object) -> str | None:
-        """Accept only ^ORD-\\d{3,10}$; coerce anything else to None so LLM noise never breaks routing."""
+        """Convert Bangla digits to ASCII and accept only ^ORD-[0-9]{3,10}$; coerce noise to None."""
         if not isinstance(value, str):
             return None
-        candidate = value.strip().upper()
+        candidate = value.strip().translate(BANGLA_TO_ASCII_DIGITS).upper()
         return candidate if ORDER_ID_PATTERN.match(candidate) else None
 
 
@@ -114,11 +117,11 @@ class OrderLookupInput(BaseModel):
 
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
-    order_id: str = Field(..., pattern=r"^ORD-\d{3,10}$")
+    order_id: str = Field(..., pattern=r"^ORD-[0-9]{3,10}$")
     customer_phone_normalized: str = Field(
         ...,
-        pattern=r"^8801[3-9]\d{8}$",
-        description="Canonical BD mobile digits required alongside channel_user_id.",
+        pattern=r"^8801[3-9][0-9]{8}$",
+        description="Canonical ASCII BD mobile digits required alongside channel_user_id.",
     )
     channel: Literal["telegram", "curl"]
     channel_user_id: str = Field(..., min_length=1, max_length=128)
