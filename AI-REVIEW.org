@@ -29,6 +29,11 @@
 - Fixed: =server.ts= error logging now masks BD phone digits via =maskPhoneForLog()=.
 - Fixed: =.gitignore= now excludes =*private-key*= and =public/assets/aistudio/= so uploaded keys/briefs cannot be committed.
 
+** DONE Global law updated & local AGENTS.md deduplicated (2026-12-28)
+- Added constitutional rule to global =agent-team-ci= (=ai/main@3e2208a=): local =AGENTS.md= files must never repeat global laws (branching, commit format, trailers, author identity, CI policy, English-only rules).
+- Updated =ci/= submodule in =ai-support= to =3e2208a=.
+- Cleaned local =AGENTS.md= in =ai-support=, removing redundant workflow, branching, trailer, and English-only repetitions while strictly preserving repo-specific architecture, domain boundaries, and contracts.
+
 ** TODO Critical Owner Action — Rotate & Remove Uploaded GitHub App Private Key
 - The uploaded private key was saved under =public/assets/aistudio/= in the AI Studio workspace (Vite copies =public/= into =dist/=).
 - Action required: rotate the GitHub App private key once GitHub pushes finish, and remove it from =public/=. It is NOT committed to =khaalidrafi/ai-support=.
