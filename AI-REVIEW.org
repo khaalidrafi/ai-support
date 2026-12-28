@@ -34,6 +34,10 @@
 - Updated =ci/= submodule in =ai-support= to =3e2208a=.
 - Cleaned local =AGENTS.md= in =ai-support=, removing redundant workflow, branching, trailer, and English-only repetitions while strictly preserving repo-specific architecture, domain boundaries, and contracts.
 
+** DONE Tech stack includes khaalidrafi/modelfisher & corrected embedding rule (2026-12-28)
+- Tech stack permanently includes =khaalidrafi/modelfisher= (developed by Owner) alongside GoModel across =README.md=, =HUMANS.md=, =AGENTS.md=, =config/gomodel.yaml=, and demo UI surfaces.
+- Struck incorrect claim that "modelfisher excludes embeddings": Owner develops =modelfisher= and can add embedding support. Clarified that the invariant is simply no cross-model failover across incompatible embedding model families (to avoid invalidating vector spaces without re-ingesting).
+
 ** TODO Critical Owner Action — Rotate & Remove Uploaded GitHub App Private Key
 - The uploaded private key was saved under =public/assets/aistudio/= in the AI Studio workspace (Vite copies =public/= into =dist/=).
 - Action required: rotate the GitHub App private key once GitHub pushes finish, and remove it from =public/=. It is NOT committed to =khaalidrafi/ai-support=.

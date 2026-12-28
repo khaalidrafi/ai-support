@@ -57,7 +57,7 @@ export function buildMarkdownReport(
     '',
     '## Production Architecture Included in Full Build',
     '- Backend API: FastAPI + PostgreSQL 16 + pgvector (768-dim embeddings, parameterized SQL)',
-    '- LLM Gateway: GoModel allowlist routing with strict nested timeouts and failover',
+    '- Model Discovery & Gateway: khaalidrafi/modelfisher testing + GoModel allowlist routing with strict nested timeouts and failover',
     '- Knowledge Base: Transactional per-file ingestion with exact Source filename citations',
     '- Security: Dual-factor order ownership check, 2-attempt cross-session lockout, idempotent message claims, fixed prompt-injection refusal',
     '- Channels & Ops: n8n Telegram/WhatsApp webhooks with error-branch fallback and staff alerts',

@@ -1,6 +1,6 @@
 # AI Support (`ai-support`)
 
-Bilingual (Bangla / English) customer support backend powered by FastAPI, PostgreSQL 16 + `pgvector`, GoModel (`khaalidrafi/modelfisher`-aligned allowlist config), and self-hosted `n8n`.
+Bilingual (Bangla / English) customer support backend powered by FastAPI, PostgreSQL 16 + `pgvector`, `khaalidrafi/modelfisher` model testing + GoModel gateway, and self-hosted `n8n`.
 
 ## Prerequisites (Linux)
 - Docker Engine + Docker Compose v2 (`docker compose version`)
@@ -34,7 +34,7 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
 # 1. Confirm all containers report healthy
 docker compose ps
 
-# 2. Verify GoModel aliases, JSON extraction, Bangla/English reply & 768-dim embeddings
+# 2. Verify modelfisher-selected aliases, JSON extraction, Bangla/English reply & 768-dim embeddings
 docker compose exec fastapi python scripts/smoke_keys.py
 
 # 3. Seed sample products and dev-only test orders

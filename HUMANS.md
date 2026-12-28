@@ -7,7 +7,7 @@ Written for the Owner (Md. Khaled Hossain Rafi) and future human maintainers so 
 **AI Support** (`khaalidrafi/ai-support`) is a bilingual (Bangla / English) e-commerce customer support agent designed for Dhaka SMEs and freelance client demos. It pairs two coexisting layers at the repository root:
 
 - **Layer A — Live Demo & Reusable Control Panel** (`server.ts`, `server/data.ts`, `src/`): An Express + Vite + React 19 app serving on port `3000`. All state lives in memory using synthetic products, policies, and orders so prospects can test safety guardrails interactively. **Do not ship `server.ts` to clients.**
-- **Layer B — Production Backend Stack** (`db/schema.sql`, `app/schemas.py`, `config/gomodel.yaml`, `docker-compose*.yml`): The target client deliverable built on FastAPI (Python 3.12), PostgreSQL 16 with `pgvector`, GoModel gateway, and self-hosted `n8n`. Currently locked at the contract/schema level; Python service modules, seed/KB scripts, and tests are queued for Threads 2, 3, and independent QA.
+- **Layer B — Production Backend Stack** (`db/schema.sql`, `app/schemas.py`, `config/gomodel.yaml`, `docker-compose*.yml`): The target client deliverable built on FastAPI (Python 3.12), PostgreSQL 16 with `pgvector`, `khaalidrafi/modelfisher` model testing & selection + GoModel gateway, and self-hosted `n8n`. Currently locked at the contract/schema level; Python service modules, seed/KB scripts, and tests are queued for Threads 2, 3, and independent QA.
 
 ## 2. Mental Model (One Inbound Turn)
 
@@ -91,7 +91,7 @@ Telegram / n8n (channel="telegram")
 ## 6. Gotchas
 
 - **GoModel timeout types:** Passing `"7s"` instead of `"7"` to `HTTP_TIMEOUT` or `HTTP_RESPONSE_HEADER_TIMEOUT` makes GoModel crash-loop. Only `RETRY_INITIAL_BACKOFF` and `CIRCUIT_BREAKER_TIMEOUT` take Go duration strings.
-- **No embedding failover:** `modelfisher` strips embedding models. Never point `support-embedding` at a failover pool or mix embedding models inside `knowledge_chunks` without a full re-ingestion.
+- **No cross-model embedding failover:** Never point `support-embedding` at a failover pool with different embedding models or mix embedding models inside `knowledge_chunks` without a full re-ingestion, because vector spaces and dimensions differ across model families.
 - **Demo vs. Prod separation:** `server.ts` stores data in memory and resets on restart. It is strictly for demos; Layer B FastAPI + Postgres owns real client traffic.
 - **Local lockfile:** `package.json` ships with `bun.lock` in the demo environment; keep one reproducible lockfile in sync when updating Node dependencies.
 - **GitHub App keys:** Never place private keys inside `public/` (Vite serves `public/` statically) or commit them to Git.

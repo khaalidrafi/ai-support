@@ -63,7 +63,7 @@ const DELIVERY_PHASES = [
     phase: '03. Channels & staff handoff',
     status: 'Alert contract ready',
     detail:
-      'Wire live Telegram/WhatsApp webhooks through n8n with GoModel failover routing, error branches, and instant human escalation alerts.',
+      'Wire live Telegram/WhatsApp webhooks through n8n with khaalidrafi/modelfisher + GoModel failover routing, error branches, and instant human escalation alerts.',
   },
   {
     phase: '04. Security audit & handover',

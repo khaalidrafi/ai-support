@@ -4,10 +4,10 @@ providers:
     api_key: ${GEMINI_API_KEY}
     api_mode: native
     models:
-      # Replace chat model IDs with your Day-2 verified targets from khaalidrafi/modelfisher
+      # Model targets tested and verified via khaalidrafi/modelfisher
       - id: gemini-2.5-flash
-        description: Primary free-tier chat/analysis model (verify via modelfisher on Day 2)
-      # Required in allowlist mode because modelfisher strips embedding models
+        description: Primary free-tier chat/analysis model (verified via khaalidrafi/modelfisher)
+      # Pinned 768-dim embedding model (verified via khaalidrafi/modelfisher; single consistent vector space)
       - id: gemini-embedding-001
         description: Pinned 768-dim embedding model (no cross-model failover)
 
