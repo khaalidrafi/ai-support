@@ -194,11 +194,12 @@ export function useWebMcpTools({
             return { ok: false, error: 'Query text is required.' };
           }
           const bounded = rawQuery.slice(0, MAX_PREFILL_LENGTH);
-          navigateRef.current('demo');
           prefillRef.current(bounded);
           window.requestAnimationFrame(() => {
-            const el = document.getElementById('support-message-input') as HTMLInputElement | null;
-            el?.focus();
+            window.requestAnimationFrame(() => {
+              const el = document.getElementById('support-message-input') as HTMLInputElement | null;
+              el?.focus();
+            });
           });
           return { ok: true, prefilled: true, length: bounded.length };
         },

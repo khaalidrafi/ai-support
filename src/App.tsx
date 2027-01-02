@@ -4,7 +4,9 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
-import { ChatWorkspace } from './components/ChatWorkspace';
+import { MessageSquare } from 'lucide-react';
+import { AgentBubble } from './components/AgentBubble';
+import { DemoStage } from './components/DemoStage';
 import { AuditInspector } from './components/AuditInspector';
 import { CatalogView } from './components/CatalogView';
 import { PoliciesView } from './components/PoliciesView';
@@ -14,6 +16,7 @@ import { ClientBriefSection } from './components/ClientBriefSection';
 import { buildMarkdownReport, ReportModal } from './components/ReportModal';
 import { ControlPanelView } from './components/ControlPanelView';
 import { ProductPreviewModal } from './components/ProductPreviewModal';
+import heroDarkStudio from './assets/images/hero_dark_studio_1798879183822.jpg';
 import {
   ALLOWED_WEBMCP_TOOL_NAMES,
   discoverAllowlistedTools,
@@ -101,9 +104,11 @@ export default function App() {
   const [chatDraft, setChatDraft] = useState('');
   const [toolActivity, setToolActivity] = useState<WebMcpActivityEntry[]>([]);
   const [activeToolCount, setActiveToolCount] = useState(0);
+  const [bubbleOpen, setBubbleOpen] = useState(false);
 
   const handlePrefillQuery = useCallback((query: string) => {
     setChatDraft(query);
+    setBubbleOpen(true);
   }, []);
 
   useWebMcpTools({
@@ -453,7 +458,7 @@ export default function App() {
   }, []);
 
   const handleLaunchFromSubView = (message: string) => {
-    setView('demo');
+    setBubbleOpen(true);
     void sendMessage(message);
   };
 
@@ -520,58 +525,82 @@ export default function App() {
 
       <main className="flex-1 max-w-[1360px] w-full mx-auto px-6 py-8">
         {view === 'demo' && (
-          <div className="space-y-6">
-            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-              <div className="max-w-2xl">
-                <h1 className="text-3xl font-semibold tracking-tight text-ink">
+          <div className="space-y-8">
+            {/* Dark architectural hero showcase */}
+            <section className="relative overflow-hidden rounded-2xl bg-[#0b1120] border border-slate-800/80 shadow-lg shadow-slate-900/10">
+              <img
+                src={heroDarkStudio}
+                alt=""
+                aria-hidden="true"
+                className="absolute inset-0 w-full h-full object-cover object-right opacity-85"
+              />
+              <div
+                aria-hidden="true"
+                className="absolute inset-0 bg-gradient-to-r from-[#080d18]/95 via-[#0b1120]/82 to-[#0b1120]/25"
+              />
+
+              <div className="relative px-7 py-10 md:px-10 md:py-12 max-w-2xl space-y-5">
+                <h1 className="text-[clamp(1.9rem,3.4vw,2.75rem)] leading-[1.12] font-semibold tracking-tight text-white">
                   Bilingual AI support built for real store operations
                 </h1>
-                <p className="text-sm md:text-base leading-relaxed text-ink-secondary mt-2">
+                <p className="text-sm md:text-base leading-relaxed text-slate-300 max-w-xl">
                   Test live English and বাংলা conversations with exact policy citations, dual-factor
-                  order verification, prompt-injection defense, and deterministic human handoff.
+                  order verification, prompt-injection defense, and an agent that drives this site
+                  from a persistent bubble.
                 </p>
-                {agentConfig && (
-                  <p className="text-xs text-ink-muted mt-2.5">
-                    Active profile: <span className="font-medium text-ink">{agentConfig.store_name}</span>
-                    {' · '}
-                    <span className="capitalize">{agentConfig.reply_tone}</span> tone
-                    {' · '}
-                    <span className="capitalize">{agentConfig.reply_length}</span> replies
-                    {' · '}
-                    <button
-                      type="button"
-                      onClick={() => setView('control')}
-                      className="text-accent hover:text-accent-hover underline underline-offset-4"
-                    >
-                      Customize in Control Panel
-                    </button>
-                  </p>
-                )}
+
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setBubbleOpen(true)}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium text-white bg-teal-600 hover:bg-teal-500 rounded-lg transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0b1120]"
+                  >
+                    <MessageSquare className="w-4 h-4" aria-hidden="true" />
+                    {logs.length > 0 ? `Open Agent Bubble (${logs.length})` : 'Open Live Agent'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setView('proof')}
+                    className="px-4 py-2.5 text-sm font-medium text-slate-200 hover:text-white border border-slate-700 hover:border-slate-500 rounded-lg transition-colors whitespace-nowrap"
+                  >
+                    Run Proof Suite
+                  </button>
+                </div>
+
+                <div className="pt-4 border-t border-slate-800/80 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-300">
+                  <span>Exact Source citations</span>
+                  <span aria-hidden="true" className="text-slate-600">·</span>
+                  <span>2-attempt user lockout</span>
+                  <span aria-hidden="true" className="text-slate-600">·</span>
+                  <span>English &amp; বাংলা</span>
+                  <span aria-hidden="true" className="text-slate-600">·</span>
+                  <span>{activeToolCount || 4} read-only WebMCP tools</span>
+                  {agentConfig && (
+                    <>
+                      <span aria-hidden="true" className="text-slate-600">·</span>
+                      <button
+                        type="button"
+                        onClick={() => setView('control')}
+                        className="text-teal-300 hover:text-teal-200 underline underline-offset-4"
+                      >
+                        {agentConfig.store_name} profile
+                      </button>
+                    </>
+                  )}
+                </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setView('proof')}
-                className="self-start md:self-auto px-4 py-2 text-xs font-medium text-accent bg-accent-soft border border-border hover:border-accent rounded-lg transition-colors whitespace-nowrap shrink-0"
-              >
-                Run live Proof Suite
-              </button>
-            </div>
+            </section>
 
             <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_390px] gap-6 items-start">
-              <ChatWorkspace
+              <DemoStage
                 logs={logs}
-                loading={loading}
-                error={error}
-                channelUserId={channelUserId}
-                sessionId={sessionId}
-                lastResponse={lastResponse}
-                draft={chatDraft}
                 toolActivity={toolActivity}
-                activeToolCount={activeToolCount}
-                onDraftChange={setChatDraft}
-                onSend={(msg) => void sendMessage(msg)}
-                onClearError={() => setError(null)}
-                onReset={() => void handleReset()}
+                loading={loading}
+                onOpenBubble={() => setBubbleOpen(true)}
+                onRunPrompt={(msg) => {
+                  setBubbleOpen(true);
+                  void sendMessage(msg);
+                }}
               />
 
               <AuditInspector
@@ -671,9 +700,27 @@ export default function App() {
         product={previewProduct}
         onClose={() => setPreviewProduct(null)}
         onPrefillQuestion={(query) => {
-          setView('demo');
           setChatDraft(query);
+          setBubbleOpen(true);
         }}
+      />
+
+      <AgentBubble
+        open={bubbleOpen}
+        activeView={view}
+        logs={logs}
+        loading={loading}
+        error={error}
+        channelUserId={channelUserId}
+        sessionId={sessionId}
+        draft={chatDraft}
+        toolActivity={toolActivity}
+        activeToolCount={activeToolCount}
+        onOpenChange={setBubbleOpen}
+        onDraftChange={setChatDraft}
+        onSend={(msg) => void sendMessage(msg)}
+        onClearError={() => setError(null)}
+        onReset={() => void handleReset()}
       />
     </div>
   );
