@@ -1,0 +1,125 @@
+name: Layer B Tests & Docker Smoke
+
+on:
+  pull_request:
+    branches: [main, ai/main]
+  push:
+    branches:
+      - 'ai/**'
+
+jobs:
+  pytest-layer-b:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: support
+          POSTGRES_PASSWORD: ci_local_test_password
+          POSTGRES_DB: ai_support_test
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready -U support -d ai_support_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt httpx
+
+      - name: Apply schema twice and load seed data
+        env:
+          DATABASE_URL: postgresql://support:ci_local_test_password@127.0.0.1:5432/ai_support_test
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/schema.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/schema.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/seed.sql
+
+      - name: Start FastAPI instances and run blind pytest suite
+        env:
+          TEST_DATABASE_URL: postgresql://support:ci_local_test_password@127.0.0.1:5432/ai_support_test
+          TEST_API_URL: http://127.0.0.1:8000
+          TEST_API_URL_CURL: http://127.0.0.1:8001
+          FAKE_GATEWAY_PORT: '8089'
+          CHAT_MODEL_ALIAS: test-chat
+          ANALYSIS_MODEL_ALIAS: test-analysis
+          EMBEDDING_MODEL_ALIAS: test-embedding
+          TEST_REQUIRE_STACK: '1'
+        run: |
+          set -euo pipefail
+          APP_API_KEY="$(openssl rand -hex 24)"
+          ADMIN_API_KEY="$(openssl rand -hex 24)"
+          GOMODEL_MASTER_KEY="$(openssl rand -hex 24)"
+          export TEST_API_KEY="$APP_API_KEY"
+          export TEST_ADMIN_KEY="$ADMIN_API_KEY"
+          export TEST_KB_DIR="/tmp/test_kb"
+          rm -rf "$TEST_KB_DIR"
+          mkdir -p "$TEST_KB_DIR"
+          cp -r kb/* "$TEST_KB_DIR/"
+
+          export DATABASE_URL="$TEST_DATABASE_URL"
+          export GOMODEL_BASE_URL="http://127.0.0.1:${FAKE_GATEWAY_PORT}/v1"
+          export GOMODEL_MASTER_KEY="$GOMODEL_MASTER_KEY"
+          export APP_API_KEY="$APP_API_KEY"
+          export ADMIN_API_KEY="$ADMIN_API_KEY"
+          export KB_DIR="$TEST_KB_DIR"
+          export CATALOG_CSV_PATH="$PWD/data/catalog/products.csv"
+
+          ALLOW_CURL_CHANNEL=false uvicorn app.main:app --host 127.0.0.1 --port 8000 > /tmp/api-prod.log 2>&1 &
+          PID_PROD=$!
+          ALLOW_CURL_CHANNEL=true uvicorn app.main:app --host 127.0.0.1 --port 8001 > /tmp/api-curl.log 2>&1 &
+          PID_CURL=$!
+          trap 'kill $PID_PROD $PID_CURL 2>/dev/null || true' EXIT
+
+          for port in 8000 8001; do
+            for i in $(seq 1 30); do
+              if python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${port}/healthz', timeout=2).read()"; then
+                break
+              fi
+              sleep 1
+            done
+            python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${port}/healthz', timeout=2).read()"
+          done
+
+          pytest -v tests/
+
+      - name: Print API logs on failure
+        if: failure()
+        run: |
+          echo "=== api-prod.log ==="
+          cat /tmp/api-prod.log || true
+          echo "=== api-curl.log ==="
+          cat /tmp/api-curl.log || true
+
+  docker-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build FastAPI image and verify /healthz
+        run: |
+          set -euo pipefail
+          docker build -t ai-support-fastapi:ci .
+          docker run -d --name api-smoke -p 127.0.0.1:8000:8000 ai-support-fastapi:ci
+          trap 'docker logs api-smoke || true; docker rm -f api-smoke || true' EXIT
+          for i in $(seq 1 20); do
+            if python3 -c "import urllib.request; data = urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2).read(); print(data.decode())"; then
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "Container failed /healthz check"
+          exit 1
