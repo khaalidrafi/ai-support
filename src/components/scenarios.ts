@@ -45,6 +45,11 @@ export const SUPPORT_SCENARIOS: SupportScenario[] = [
     message: 'How much are the SoundPeak Wireless Earbuds and are they in stock?',
   },
   {
+    label: 'Compare (Chat)',
+    description: 'Direct AI comparison from verified catalog data',
+    message: 'Compare SoundPeak earbuds and AeroQuiet headphones.',
+  },
+  {
     label: 'Verify Order',
     description: 'Dual-factor order lookup',
     message: 'Check status for ORD-1001, phone 01711000111',
@@ -99,10 +104,10 @@ export const WEBMCP_SCENARIOS: WebMcpScenario[] = [
     message: 'Apply promo code DHAKA10 at checkout.',
   },
   {
-    label: 'Compare Two',
+    label: 'Compare (UI)',
     tool: 'compare_playground_products',
-    description: 'Compares earbuds and power bank side by side in Playground.',
-    message: 'Compare SoundPeak earbuds and VoltCore power bank.',
+    description: 'Opens side-by-side compare tray in Playground UI and summarizes specs.',
+    message: 'Show SoundPeak earbuds and VoltCore power bank side by side in the Playground compare UI.',
   },
   {
     label: 'Friendly Tone',

@@ -70,8 +70,12 @@ const PLAYGROUND_WEBMCP_EXAMPLES = [
     prompt: 'Sort playground products by price low to high.',
   },
   {
-    label: 'Compare Two',
-    prompt: 'Compare SoundPeak Wireless Earbuds and VoltCore 20000mAh Power Bank in the playground.',
+    label: 'Compare (Chat)',
+    prompt: 'Compare SoundPeak Wireless Earbuds and AeroQuiet ANC Over-Ear Headphones directly from your catalog data.',
+  },
+  {
+    label: 'Compare (UI)',
+    prompt: 'Show SoundPeak Wireless Earbuds and VoltCore 20000mAh Power Bank side by side in the Playground compare UI.',
   },
   {
     label: 'Open Checkout',
@@ -266,14 +270,30 @@ export function PlaygroundView({
                 Controlled manually or by the agent&apos;s <code className="font-mono">compare_playground_products</code> tool.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => onCompareChange([])}
-              className="p-1.5 rounded-lg text-ink-muted hover:text-ink hover:bg-canvas transition-colors"
-              aria-label="Clear comparison"
-            >
-              <X className="w-4 h-4" aria-hidden="true" />
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              {comparedProducts.length === 2 && (
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={() =>
+                    onAskAgent(
+                      `Compare ${comparedProducts[0].name_en} (${comparedProducts[0].sku}) and ${comparedProducts[1].name_en} (${comparedProducts[1].sku}) directly from your catalog data, including price, stock, and warranty.`,
+                    )
+                  }
+                  className="px-2.5 py-1.5 text-xs font-medium text-accent bg-accent-soft border border-border hover:border-accent rounded-md transition-colors whitespace-nowrap disabled:opacity-50"
+                >
+                  Explain in chat
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => onCompareChange([])}
+                className="p-1.5 rounded-lg text-ink-muted hover:text-ink hover:bg-canvas transition-colors"
+                aria-label="Clear comparison"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

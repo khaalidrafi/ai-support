@@ -90,7 +90,7 @@ export function AgentBubble({
     if (open) {
       endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
     }
-  }, [open, logs.length, loading, toolActivity.length]);
+  }, [open, logs.length, loading, toolActivity.length, pendingPermission]);
 
   useEffect(() => {
     if (logs.length >= 2) {

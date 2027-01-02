@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { MessageSquare } from 'lucide-react';
 import { AgentBubble } from './components/AgentBubble';
 import { DemoStage } from './components/DemoStage';
@@ -22,6 +22,7 @@ import {
   type PlaygroundCheckoutDraft,
 } from './playground/PlaygroundView';
 import {
+  buildPlaygroundCatalog,
   PLAYGROUND_PROMO_CODES,
   type DeliveryZone,
   type PlaygroundCategory,
@@ -377,6 +378,30 @@ export default function App() {
       setLoading(true);
       const externalId =
         replayExternalId ?? `msg-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+
+      if (!replayExternalId) {
+        const optimisticUserEntry: ChatLogEntry = {
+          id: -Date.now(),
+          session_id: sessionId,
+          channel_user_id: channelUserId,
+          channel: 'telegram',
+          external_message_id: externalId,
+          role: 'user',
+          message_text: message,
+          language: null,
+          intent: null,
+          sentiment: null,
+          injection_suspected: false,
+          escalated_to_human: false,
+          escalation_reason: null,
+          cited_sources: [],
+          is_duplicate: false,
+          latency_ms: null,
+          created_at: new Date().toISOString(),
+        };
+        setLogs((prev) => [...prev, optimisticUserEntry]);
+      }
+
       try {
         const discoveredTools = replayExternalId ? [] : await discoverAllowlistedTools();
         setActiveToolCount(discoveredTools.length);
@@ -559,8 +584,13 @@ export default function App() {
     [channelUserId, sessionId, fetchThread],
   );
 
+  const allWebMcpProducts = useMemo(
+    () => buildPlaygroundCatalog(catalog.products),
+    [catalog.products],
+  );
+
   useWebMcpTools({
-    products: catalog.products,
+    products: allWebMcpProducts,
     onNavigate: setView,
     onShowProduct: setPreviewProduct,
     onPrefillQuery: handlePrefillQuery,
