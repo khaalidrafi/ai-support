@@ -18,15 +18,46 @@ services:
       retries: 5
       start_period: 10s
 
+  modelfisher:
+    # Pinned commit on khaalidrafi/modelfisher (ai/main). Override via MODELFISHER_REF.
+    build:
+      context: https://github.com/khaalidrafi/modelfisher.git#${MODELFISHER_REF:-00a28bf5aa449d65e99594b831fc06ea98000180}
+    restart: "no"
+    # No host dotfiles and no /var/run/docker.sock: --no-agents skips client configs,
+    # --no-reload avoids docker.sock because gomodel starts after exit 0 via depends_on.
+    # --embeddings enables modelfisher's single pinned 768-dim support-embedding alias
+    # (gemini/gemini-embedding-001, api_mode: native, never cross-model failover).
+    command:
+      - "--config"
+      - "/app/config/config.yaml"
+      - "--cache-file"
+      - "/app/cache/probe_cache.json"
+      - "--no-agents"
+      - "--no-reload"
+      - "--embeddings"
+    volumes:
+      - ./config:/app/config
+      - modelfisher_cache:/app/cache
+    environment:
+      GEMINI_API_KEY: ${GEMINI_API_KEY:?GEMINI_API_KEY is required}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      # Persists last sync at /app/config/.modelfisher_last_sync so restarts skip re-probing.
+      SYNC_INTERVAL: ${SYNC_INTERVAL:-7d}
+      SYNC_FLAGS: ${SYNC_FLAGS:---providers gemini,groq}
+
   gomodel:
     # Pin tag or digest after Day-2 pull verification (do not stay on :latest in prod)
     image: enterpilot/gomodel:${GOMODEL_IMAGE_TAG:-latest}
     restart: unless-stopped
+    depends_on:
+      modelfisher:
+        condition: service_completed_successfully
     ports:
       - "127.0.0.1:8080:8080"
     volumes:
       - gomodel_data:/app/data
-      - ./config/gomodel.yaml:/app/config/config.yaml:ro
+      # Reads freshly synced /app/config/config.yaml written by modelfisher (locked config/gomodel.yaml stays intact in Git)
+      - ./config:/app/config:ro
     environment:
       PORT: "8080"
       GOMODEL_MASTER_KEY: ${GOMODEL_MASTER_KEY:?GOMODEL_MASTER_KEY is required}
@@ -128,5 +159,6 @@ services:
 
 volumes:
   pgdata:
+  modelfisher_cache:
   gomodel_data:
   n8n_data:
