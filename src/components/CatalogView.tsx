@@ -28,7 +28,7 @@ export function CatalogView({ products, onAskAboutProduct }: CatalogViewProps) {
   }, [products, query, category]);
 
   return (
-    <section className="space-y-6">
+    <section id="catalog-section" className="space-y-6">
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-ink">Product Catalog</h1>

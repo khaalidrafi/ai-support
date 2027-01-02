@@ -19,6 +19,36 @@ export type EscalationReason =
   | 'order_verification_failed'
   | 'system_timeout_fallback';
 
+export interface WebMcpToolSchema {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+  annotations?: {
+    readOnlyHint?: boolean;
+  };
+}
+
+export interface WebMcpToolCall {
+  name: string;
+  arguments: Record<string, unknown>;
+}
+
+export interface WebMcpToolResult {
+  name: string;
+  ok: boolean;
+  result: Record<string, unknown>;
+}
+
+export interface WebMcpActivityEntry {
+  id: string;
+  name: string;
+  args: Record<string, unknown>;
+  ok: boolean;
+  durationMs: number;
+  result: Record<string, unknown>;
+  timestamp: string;
+}
+
 export interface ChatRequest {
   session_id: string;
   channel_user_id: string;
@@ -26,6 +56,8 @@ export interface ChatRequest {
   channel: 'telegram' | 'curl';
   external_message_id?: string | null;
   provided_phone?: string | null;
+  webmcp_tools?: WebMcpToolSchema[];
+  tool_results?: WebMcpToolResult[];
 }
 
 export interface ChatResponse {
@@ -40,6 +72,7 @@ export interface ChatResponse {
   injection_suspected: boolean;
   is_duplicate: boolean;
   latency_ms: number;
+  tool_calls?: WebMcpToolCall[];
 }
 
 export interface ProductItem {

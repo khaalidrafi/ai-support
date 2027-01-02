@@ -215,7 +215,7 @@ export function ControlPanelView({
     : [];
 
   return (
-    <section className="space-y-6">
+    <section id="control-section" className="space-y-6">
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
         <div className="max-w-2xl">
           <h1 className="text-2xl md:text-3xl font-semibold tracking-tight text-ink">

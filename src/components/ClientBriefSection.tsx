@@ -138,7 +138,7 @@ export function ClientBriefSection({
   return (
     <div className="mt-16 pt-12 border-t border-border space-y-16">
       {/* Live session telemetry — strictly actual measured values */}
-      <section aria-labelledby="session-snapshot-heading" className="space-y-5">
+      <section id="session-snapshot-section" aria-labelledby="session-snapshot-heading" className="space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div>
             <h2
@@ -202,7 +202,7 @@ export function ClientBriefSection({
       </section>
 
       {/* Generic wrapper vs engineered AI Support */}
-      <section aria-labelledby="comparison-heading" className="space-y-5">
+      <section id="comparison-section" aria-labelledby="comparison-heading" className="space-y-5">
         <div className="max-w-2xl">
           <h2 id="comparison-heading" className="text-2xl font-semibold tracking-tight text-ink">
             Why stores hire engineers instead of installing a basic chatbot
@@ -239,6 +239,7 @@ export function ClientBriefSection({
 
       {/* Interactive ROI estimator */}
       <section
+        id="roi-section"
         aria-labelledby="roi-heading"
         className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px] gap-8 items-start"
       >
@@ -387,7 +388,7 @@ export function ClientBriefSection({
       </section>
 
       {/* Transparent delivery roadmap */}
-      <section aria-labelledby="roadmap-heading" className="space-y-6">
+      <section id="roadmap-section" aria-labelledby="roadmap-heading" className="space-y-6">
         <div className="max-w-2xl">
           <h2 id="roadmap-heading" className="text-2xl font-semibold tracking-tight text-ink">
             What ships in your production build

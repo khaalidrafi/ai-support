@@ -112,6 +112,7 @@ export function AuditInspector({
 
   return (
     <aside
+      id="audit-inspector"
       aria-label="Response and guardrail inspector"
       className="flex flex-col bg-canvas border border-border rounded-xl overflow-hidden"
     >

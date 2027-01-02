@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
-import { ArrowUp, RotateCcw } from 'lucide-react';
-import type { ChatLogEntry, ChatResponse } from '../types';
+import { useEffect, useRef } from 'react';
+import { ArrowUp, CheckCircle2, AlertCircle, RotateCcw, Wrench } from 'lucide-react';
+import type { ChatLogEntry, ChatResponse, WebMcpActivityEntry } from '../types';
 
 interface Scenario {
   label: string;
@@ -19,6 +19,14 @@ const QUICK_SCENARIOS: Scenario[] = [
   {
     label: 'Product Price',
     message: 'How much are the SoundPeak Wireless Earbuds and are they in stock?',
+  },
+  {
+    label: 'Show Earbuds',
+    message: 'Show me the SoundPeak Wireless Earbuds product card.',
+  },
+  {
+    label: 'Tour ROI',
+    message: 'Highlight the ROI calculator section so I can estimate monthly savings.',
   },
   {
     label: 'Verify Order',
@@ -45,9 +53,18 @@ interface ChatWorkspaceProps {
   channelUserId: string;
   sessionId: string;
   lastResponse: ChatResponse | null;
+  draft: string;
+  toolActivity: WebMcpActivityEntry[];
+  activeToolCount: number;
+  onDraftChange: (value: string) => void;
   onSend: (message: string) => void;
   onClearError: () => void;
   onReset: () => void;
+}
+
+function summarizeRecord(value: Record<string, unknown>, maxLen = 110): string {
+  const text = JSON.stringify(value);
+  return text.length > maxLen ? `${text.slice(0, maxLen)}…` : text;
 }
 
 export function ChatWorkspace({
@@ -56,27 +73,31 @@ export function ChatWorkspace({
   error,
   channelUserId,
   sessionId,
+  draft,
+  toolActivity,
+  activeToolCount,
+  onDraftChange,
   onSend,
   onClearError,
   onReset,
 }: ChatWorkspaceProps) {
-  const [draft, setDraft] = useState('');
   const endRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [logs.length, loading]);
+  }, [logs.length, loading, toolActivity.length]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = draft.trim();
     if (!trimmed || loading) return;
-    setDraft('');
+    onDraftChange('');
     onSend(trimmed);
   };
 
   return (
     <section
+      id="chat-workspace"
       aria-label="Live customer chat"
       className="flex flex-col bg-canvas border border-border rounded-xl overflow-hidden min-h-[620px]"
     >
@@ -88,6 +109,14 @@ export function ChatWorkspace({
           <span className="font-mono tabular-nums truncate">{channelUserId}</span>
           <span aria-hidden="true" className="text-border-strong">·</span>
           <span className="font-mono tabular-nums truncate">{sessionId}</span>
+          {activeToolCount > 0 && (
+            <>
+              <span aria-hidden="true" className="text-border-strong hidden sm:inline">·</span>
+              <span className="hidden sm:inline font-mono text-[11px] text-accent whitespace-nowrap shrink-0">
+                {activeToolCount} read-only tools
+              </span>
+            </>
+          )}
         </div>
         <button
           type="button"
@@ -110,7 +139,8 @@ export function ChatWorkspace({
             <p className="text-sm leading-relaxed text-ink-secondary mb-5">
               Every message runs through prompt-injection screening, structured intent analysis,
               grounded policy or catalog retrieval, dual-factor order ownership checks, and the
-              six deterministic escalation rules.
+              six deterministic escalation rules. Read-only UI tools can also highlight sections,
+              open product cards, or prefill example prompts visibly inside this page.
             </p>
             <p className="text-xs text-ink-muted">
               Pick one of the quick prompts below or type in English, বাংলা, or Banglish.
@@ -176,6 +206,40 @@ export function ChatWorkspace({
           );
         })}
 
+        {toolActivity.length > 0 && (
+          <div className="border-t border-border pt-4 space-y-2" aria-label="Executed UI tool activity">
+            <div className="flex items-center gap-1.5 text-[11px] font-medium text-ink-secondary">
+              <Wrench className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
+              <span>Read-only UI tool calls (document.modelContext)</span>
+            </div>
+            <div className="space-y-1.5">
+              {toolActivity.slice(-4).map((item) => (
+                <div
+                  key={item.id}
+                  className="px-3 py-2 bg-accent-soft border border-border rounded-lg flex flex-col gap-1 text-[11px]"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 font-mono font-semibold text-ink">
+                      {item.ok ? (
+                        <CheckCircle2 className="w-3.5 h-3.5 text-ok" aria-hidden="true" />
+                      ) : (
+                        <AlertCircle className="w-3.5 h-3.5 text-danger" aria-hidden="true" />
+                      )}
+                      {item.name}({summarizeRecord(item.args, 60)})
+                    </span>
+                    <span className="font-mono tabular-nums text-ink-muted whitespace-nowrap shrink-0">
+                      {item.durationMs} ms
+                    </span>
+                  </div>
+                  <div className="font-mono text-ink-secondary truncate">
+                    Result (untrusted): {summarizeRecord(item.result, 120)}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {loading && (
           <div className="flex flex-col items-start">
             <span className="text-[11px] text-ink-muted mb-1.5">AI Support · Analyzing</span>
@@ -232,7 +296,7 @@ export function ChatWorkspace({
           id="support-message-input"
           type="text"
           value={draft}
-          onChange={(e) => setDraft(e.target.value)}
+          onChange={(e) => onDraftChange(e.target.value)}
           placeholder="Ask in English, বাংলা, or check ORD-1001..."
           maxLength={2000}
           className="flex-1 h-11 px-4 text-sm bg-canvas border border-border rounded-lg text-ink placeholder:text-ink-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:border-accent"

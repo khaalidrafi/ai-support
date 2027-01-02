@@ -19,7 +19,7 @@ export function PoliciesView({ policies, onTestQuery }: PoliciesViewProps) {
   };
 
   return (
-    <section className="space-y-6">
+    <section id="policies-section" className="space-y-6">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight text-ink">Knowledge Base Policies</h1>
         <p className="text-sm text-ink-secondary mt-1">

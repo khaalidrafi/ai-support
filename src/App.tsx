@@ -13,6 +13,14 @@ import { PROOF_CHECK_DEFINITIONS, ProofSuiteView } from './components/ProofSuite
 import { ClientBriefSection } from './components/ClientBriefSection';
 import { buildMarkdownReport, ReportModal } from './components/ReportModal';
 import { ControlPanelView } from './components/ControlPanelView';
+import { ProductPreviewModal } from './components/ProductPreviewModal';
+import {
+  ALLOWED_WEBMCP_TOOL_NAMES,
+  discoverAllowlistedTools,
+  executeModelContextTool,
+  type ActiveView,
+} from './webmcp/modelContext';
+import { useWebMcpTools } from './webmcp/useWebMcpTools';
 import type {
   AgentConfig,
   CatalogResponse,
@@ -24,9 +32,11 @@ import type {
   LockoutState,
   ProductItem,
   ProofCheckResult,
+  WebMcpActivityEntry,
+  WebMcpToolResult,
 } from './types';
 
-type ActiveView = 'demo' | 'control' | 'proof' | 'products' | 'policies' | 'orders';
+const ALLOWED_TOOL_NAME_SET = new Set<string>(ALLOWED_WEBMCP_TOOL_NAMES);
 
 const NAV_ITEMS: Array<{ id: ActiveView; label: string }> = [
   { id: 'demo', label: 'Live Demo' },
@@ -87,6 +97,33 @@ export default function App() {
   const [reportOpen, setReportOpen] = useState(false);
   const [agentConfig, setAgentConfig] = useState<AgentConfig | null>(null);
   const [lockedSafety, setLockedSafety] = useState<LockedSafetySpec | null>(null);
+  const [previewProduct, setPreviewProduct] = useState<ProductItem | null>(null);
+  const [chatDraft, setChatDraft] = useState('');
+  const [toolActivity, setToolActivity] = useState<WebMcpActivityEntry[]>([]);
+  const [activeToolCount, setActiveToolCount] = useState(0);
+
+  const handlePrefillQuery = useCallback((query: string) => {
+    setChatDraft(query);
+  }, []);
+
+  useWebMcpTools({
+    products: catalog.products,
+    onNavigate: setView,
+    onShowProduct: setPreviewProduct,
+    onPrefillQuery: handlePrefillQuery,
+  });
+
+  useEffect(() => {
+    let active = true;
+    void discoverAllowlistedTools()
+      .then((tools) => {
+        if (active) setActiveToolCount(tools.length);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     fetch('/api/catalog')
@@ -146,6 +183,9 @@ export default function App() {
       const externalId =
         replayExternalId ?? `msg-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       try {
+        const discoveredTools = replayExternalId ? [] : await discoverAllowlistedTools();
+        setActiveToolCount(discoveredTools.length);
+
         const res = await fetch('/api/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -155,6 +195,7 @@ export default function App() {
             channel: 'telegram',
             external_message_id: externalId,
             message,
+            webmcp_tools: discoveredTools,
           }),
         });
         const data = (await res.json()) as {
@@ -165,6 +206,68 @@ export default function App() {
         if (!res.ok || !data.response) {
           throw new Error(data.error || `Request failed (${res.status})`);
         }
+
+        const pendingCalls = Array.isArray(data.response.tool_calls)
+          ? data.response.tool_calls.filter(
+              (call) =>
+                call &&
+                typeof call.name === 'string' &&
+                ALLOWED_TOOL_NAME_SET.has(call.name),
+            )
+          : [];
+
+        if (pendingCalls.length > 0 && !replayExternalId) {
+          const toolResults: WebMcpToolResult[] = [];
+          const newActivity: WebMcpActivityEntry[] = [];
+          for (const call of pendingCalls.slice(0, 4)) {
+            const started = performance.now();
+            const safeArgs =
+              call.arguments && typeof call.arguments === 'object' && !Array.isArray(call.arguments)
+                ? call.arguments
+                : {};
+            const result = await executeModelContextTool(call.name, safeArgs);
+            const durationMs = Math.max(1, Math.round(performance.now() - started));
+            toolResults.push(result);
+            newActivity.push({
+              id: `tool-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+              name: call.name,
+              args: safeArgs,
+              ok: result.ok,
+              durationMs,
+              result: result.result,
+              timestamp: new Date().toISOString(),
+            });
+          }
+          setToolActivity((prev) => [...prev, ...newActivity].slice(-12));
+
+          // Hop 2: feed bounded, untrusted tool outputs back once for the final reply.
+          const followUpRes = await fetch('/api/chat', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              session_id: sessionId,
+              channel_user_id: channelUserId,
+              channel: 'telegram',
+              external_message_id: externalId,
+              message,
+              tool_results: toolResults,
+            }),
+          });
+          const followUpData = (await followUpRes.json()) as {
+            response?: ChatResponse;
+            lockout?: LockoutState;
+            error?: string;
+          };
+          if (!followUpRes.ok || !followUpData.response) {
+            throw new Error(followUpData.error || `Tool feedback failed (${followUpRes.status})`);
+          }
+          setLastResponse(followUpData.response);
+          if (followUpData.lockout) setLockout(followUpData.lockout);
+          setLastSent({ message, externalId });
+          await fetchThread(channelUserId, sessionId);
+          return;
+        }
+
         setLastResponse(data.response);
         if (data.lockout) setLockout(data.lockout);
         setLastSent({ message, externalId });
@@ -196,6 +299,7 @@ export default function App() {
       setLogs([]);
       setLastResponse(null);
       setLastSent(null);
+      setToolActivity([]);
       setLockout(data.lockout);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Reset failed.');
@@ -461,6 +565,10 @@ export default function App() {
                 channelUserId={channelUserId}
                 sessionId={sessionId}
                 lastResponse={lastResponse}
+                draft={chatDraft}
+                toolActivity={toolActivity}
+                activeToolCount={activeToolCount}
+                onDraftChange={setChatDraft}
                 onSend={(msg) => void sendMessage(msg)}
                 onClearError={() => setError(null)}
                 onReset={() => void handleReset()}
@@ -476,11 +584,13 @@ export default function App() {
                 onChangeUser={(uid) => {
                   setChannelUserId(uid);
                   setLastSent(null);
+                  setToolActivity([]);
                   setError(null);
                 }}
                 onChangeSession={(sid) => {
                   setSessionId(sid);
                   setLastSent(null);
+                  setToolActivity([]);
                   setError(null);
                 }}
                 onReplayLast={() => {
@@ -555,6 +665,15 @@ export default function App() {
         proofResults={proofResults}
         onClose={() => setReportOpen(false)}
         onDownloadMarkdown={handleDownloadReport}
+      />
+
+      <ProductPreviewModal
+        product={previewProduct}
+        onClose={() => setPreviewProduct(null)}
+        onPrefillQuestion={(query) => {
+          setView('demo');
+          setChatDraft(query);
+        }}
       />
     </div>
   );
