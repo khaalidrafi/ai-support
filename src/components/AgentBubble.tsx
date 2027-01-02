@@ -17,6 +17,7 @@ import { SUPPORT_SCENARIOS, WEBMCP_SCENARIOS } from './scenarios';
 
 const VIEW_LABELS: Record<ActiveView, string> = {
   demo: 'Live Demo',
+  playground: 'Playground',
   control: 'Control Panel',
   proof: 'Proof Suite',
   products: 'Products',

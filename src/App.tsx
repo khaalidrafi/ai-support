@@ -16,6 +16,8 @@ import { ClientBriefSection } from './components/ClientBriefSection';
 import { buildMarkdownReport, ReportModal } from './components/ReportModal';
 import { ControlPanelView } from './components/ControlPanelView';
 import { ProductPreviewModal } from './components/ProductPreviewModal';
+import { PlaygroundView, type PlaygroundCartItem } from './playground/PlaygroundView';
+import type { DeliveryZone, PlaygroundCategory, PlaygroundSort } from './playground/mockStoreData';
 import heroDarkStudio from './assets/images/hero_dark_studio_1798879183822.jpg';
 import {
   ALLOWED_WEBMCP_TOOL_NAMES,
@@ -43,6 +45,7 @@ const ALLOWED_TOOL_NAME_SET = new Set<string>(ALLOWED_WEBMCP_TOOL_NAMES);
 
 const NAV_ITEMS: Array<{ id: ActiveView; label: string }> = [
   { id: 'demo', label: 'Live Demo' },
+  { id: 'playground', label: 'Playground' },
   { id: 'control', label: 'Control Panel' },
   { id: 'proof', label: 'Proof Suite' },
   { id: 'products', label: 'Products' },
@@ -106,6 +109,14 @@ export default function App() {
   const [activeToolCount, setActiveToolCount] = useState(0);
   const [bubbleOpen, setBubbleOpen] = useState(false);
 
+  // Isolated Playground sandbox state (remove alongside src/playground/ when deploying Control Panel)
+  const [pgCategory, setPgCategory] = useState<PlaygroundCategory>('All');
+  const [pgSearch, setPgSearch] = useState('');
+  const [pgSort, setPgSort] = useState<PlaygroundSort>('featured');
+  const [pgCompareSkus, setPgCompareSkus] = useState<string[]>([]);
+  const [pgDeliveryZone, setPgDeliveryZone] = useState<DeliveryZone>('dhaka');
+  const [pgCart, setPgCart] = useState<PlaygroundCartItem[]>([{ sku: 'EAR-BT-101', qty: 1 }]);
+
   const handlePrefillQuery = useCallback((query: string) => {
     setChatDraft(query);
     setBubbleOpen(true);
@@ -116,6 +127,13 @@ export default function App() {
     onNavigate: setView,
     onShowProduct: setPreviewProduct,
     onPrefillQuery: handlePrefillQuery,
+    playground: {
+      onFilterCategory: setPgCategory,
+      onSearchCatalog: setPgSearch,
+      onSetSort: setPgSort,
+      onCompareProducts: setPgCompareSkus,
+      onSetDeliveryZone: setPgDeliveryZone,
+    },
   });
 
   useEffect(() => {
@@ -478,7 +496,7 @@ export default function App() {
             AI Support
           </a>
 
-          <nav aria-label="Primary" className="hidden md:flex items-center gap-7 text-sm font-medium">
+          <nav aria-label="Primary" className="hidden md:flex items-center gap-6 text-sm font-medium">
             {NAV_ITEMS.map((item) => (
               <button
                 key={item.id}
@@ -635,6 +653,27 @@ export default function App() {
               onOpenSummary={() => setReportOpen(true)}
             />
           </div>
+        )}
+
+        {view === 'playground' && (
+          <PlaygroundView
+            baseProducts={catalog.products}
+            category={pgCategory}
+            searchQuery={pgSearch}
+            sort={pgSort}
+            compareSkus={pgCompareSkus}
+            deliveryZone={pgDeliveryZone}
+            cart={pgCart}
+            loading={loading}
+            onCategoryChange={setPgCategory}
+            onSearchChange={setPgSearch}
+            onSortChange={setPgSort}
+            onCompareChange={setPgCompareSkus}
+            onDeliveryZoneChange={setPgDeliveryZone}
+            onCartChange={setPgCart}
+            onAskAgent={handleLaunchFromSubView}
+            onShowProduct={setPreviewProduct}
+          />
         )}
 
         {view === 'control' && (

@@ -5,13 +5,18 @@
 
 import type { WebMcpToolResult, WebMcpToolSchema } from '../types';
 
-export type ActiveView = 'demo' | 'control' | 'proof' | 'products' | 'policies' | 'orders';
+export type ActiveView = 'demo' | 'playground' | 'control' | 'proof' | 'products' | 'policies' | 'orders';
 
 export const ALLOWED_WEBMCP_TOOL_NAMES = [
   'navigate_to',
   'highlight_section',
   'show_product',
   'prefill_demo_query',
+  'filter_playground_category',
+  'search_playground_catalog',
+  'set_playground_sort',
+  'compare_playground_products',
+  'open_playground_checkout',
 ] as const;
 
 export type AllowedWebMcpToolName = (typeof ALLOWED_WEBMCP_TOOL_NAMES)[number];
@@ -20,6 +25,7 @@ const ALLOWED_TOOL_SET = new Set<string>(ALLOWED_WEBMCP_TOOL_NAMES);
 
 export const ALLOWED_VIEWS: readonly ActiveView[] = [
   'demo',
+  'playground',
   'control',
   'proof',
   'products',
@@ -34,6 +40,9 @@ export const ALLOWED_SECTION_VIEW_MAP = {
   'comparison-section': 'demo',
   'roi-section': 'demo',
   'roadmap-section': 'demo',
+  'playground-catalog-section': 'playground',
+  'playground-compare-section': 'playground',
+  'playground-checkout-section': 'playground',
   'catalog-section': 'products',
   'policies-section': 'policies',
   'orders-section': 'orders',

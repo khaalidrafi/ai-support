@@ -6,7 +6,16 @@ export interface SupportScenario {
 
 export interface WebMcpScenario {
   label: string;
-  tool: 'show_product' | 'highlight_section' | 'navigate_to' | 'prefill_demo_query';
+  tool:
+    | 'show_product'
+    | 'highlight_section'
+    | 'navigate_to'
+    | 'prefill_demo_query'
+    | 'filter_playground_category'
+    | 'search_playground_catalog'
+    | 'set_playground_sort'
+    | 'compare_playground_products'
+    | 'open_playground_checkout';
   description: string;
   message: string;
 }
@@ -74,5 +83,23 @@ export const WEBMCP_SCENARIOS: WebMcpScenario[] = [
     tool: 'prefill_demo_query',
     description: 'Drafts a cash-on-delivery question right into the composer.',
     message: 'Prefill the chat box with: Do you offer cash on delivery?',
+  },
+  {
+    label: 'Filter Power',
+    tool: 'filter_playground_category',
+    description: 'Opens Playground and filters the store to Power items.',
+    message: 'Filter the playground to Power products.',
+  },
+  {
+    label: 'Compare Two',
+    tool: 'compare_playground_products',
+    description: 'Compares earbuds and power bank side by side in Playground.',
+    message: 'Compare SoundPeak Wireless Earbuds and VoltCore 20000mAh Power Bank in the playground.',
+  },
+  {
+    label: 'Mock Checkout',
+    tool: 'open_playground_checkout',
+    description: 'Opens Playground checkout and sets delivery outside Dhaka.',
+    message: 'Open the mock checkout in the playground for outside Dhaka.',
   },
 ];

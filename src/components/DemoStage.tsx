@@ -1,4 +1,17 @@
-import { ArrowRight, Compass, FileText, Layers, MessageSquare, ShieldCheck, Wrench } from 'lucide-react';
+import {
+  ArrowRight,
+  ArrowUpDown,
+  Compass,
+  FileText,
+  Layers,
+  MessageSquare,
+  Scale,
+  Search,
+  ShieldCheck,
+  ShoppingBag,
+  SlidersHorizontal,
+  Wrench,
+} from 'lucide-react';
 import type { ChatLogEntry, WebMcpActivityEntry } from '../types';
 import { SUPPORT_SCENARIOS, WEBMCP_SCENARIOS } from './scenarios';
 
@@ -15,6 +28,11 @@ const TOOL_ICON_MAP = {
   highlight_section: Compass,
   navigate_to: ArrowRight,
   prefill_demo_query: FileText,
+  filter_playground_category: SlidersHorizontal,
+  search_playground_catalog: Search,
+  set_playground_sort: ArrowUpDown,
+  compare_playground_products: Scale,
+  open_playground_checkout: ShoppingBag,
 };
 
 export function DemoStage({
