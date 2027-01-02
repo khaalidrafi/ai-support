@@ -90,6 +90,24 @@ def _fallback_response(
     )
 
 
+def _ask_for_order_details_reply(language: LanguageCode) -> str:
+    """Politely request order ID and phone when neither candidate was provided."""
+    if language == LanguageCode.BN:
+        return (
+            "আপনার অর্ডারের অবস্থা জানাতে অনুগ্রহ করে অর্ডার আইডি (যেমন ORD-1001) "
+            "এবং অর্ডারে ব্যবহৃত মোবাইল নম্বরটি দিন।"
+        )
+    if language == LanguageCode.MIXED:
+        return (
+            "Please share your order ID (e.g. ORD-1001) and registered mobile number — "
+            "তাহলেই আমি অর্ডারের আপডেট জানাতে পারব।"
+        )
+    return (
+        "Please share your order ID (for example ORD-1001) and the mobile number "
+        "used for the order so I can check its status."
+    )
+
+
 @app.get("/healthz")
 async def healthz() -> dict[str, str]:
     """Liveness probe matching the docker-compose fastapi healthcheck."""
@@ -223,11 +241,20 @@ async def chat_endpoint(
                         language
                     )
                 else:
-                    normalized_phone = db.normalize_bd_phone(
-                        req.provided_phone or analysis.extracted_phone
-                    )
+                    normalized_phone = db.normalize_bd_phone(req.provided_phone)
+                    if normalized_phone is None:
+                        normalized_phone = db.normalize_bd_phone(
+                            analysis.extracted_phone
+                        )
                     order_id = analysis.extracted_order_id
-                    if not order_id or not normalized_phone:
+                    submitted_order_id = bool(order_id)
+                    submitted_phone = bool(
+                        (req.provided_phone or "").strip()
+                        or (analysis.extracted_phone or "").strip()
+                    )
+                    if not submitted_order_id and not submitted_phone:
+                        skip_pass2_reply = _ask_for_order_details_reply(language)
+                    elif not order_id or not normalized_phone:
                         await db.record_order_verification_failure(
                             channel=req.channel,
                             channel_user_id=req.channel_user_id,
@@ -330,17 +357,11 @@ async def chat_endpoint(
         )
         if user_log_id is not None:
             try:
-                await db.complete_turn(
-                    user_log_id=user_log_id,
-                    response=fallback,
-                    sentiment=sentiment,
-                    staff_alert_sent=True,
-                    channel=req.channel,
-                )
-            except Exception as persist_exc:
+                await db.mark_turn_failed(user_log_id)
+            except Exception as fail_exc:
                 logger.error(
-                    "Failed to persist fallback turn: %s",
-                    db.mask_phone_for_log(str(persist_exc)),
+                    "Failed to mark turn as failed: %s",
+                    db.mask_phone_for_log(str(fail_exc)),
                 )
         return fallback
 
@@ -360,9 +381,17 @@ async def ingest_endpoint(
             filenames=req.filenames,
         )
     except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        logger.warning("Ingestion validation error: %s", db.mask_phone_for_log(str(exc)))
+        raise HTTPException(
+            status_code=422,
+            detail="Invalid ingestion request",
+        ) from exc
     except FileNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        logger.warning("Ingestion source not found: %s", db.mask_phone_for_log(str(exc)))
+        raise HTTPException(
+            status_code=404,
+            detail="Requested ingestion source was not found",
+        ) from exc
 
     return IngestResponse(
         status=status,  # type: ignore[arg-type]

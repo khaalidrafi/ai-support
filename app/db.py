@@ -21,8 +21,8 @@ from app.schemas import (
     VerifiedOrderSummary,
 )
 
-# Matches international or local Bangladeshi mobile numbers for log redaction.
-PHONE_LOG_PATTERN = re.compile(r"(?:\+?88)?0?1[3-9][0-9]{8}")
+# Matches international or local Bangladeshi mobile numbers (including spaces/hyphens) for log redaction.
+PHONE_LOG_PATTERN = re.compile(r"(?:\+?88[\s\-()]*)?0?1[3-9](?:[\s\-()]*[0-9]){8}")
 PHONE_SEPARATOR_PATTERN = re.compile(r"[\s\-()]")
 
 DEFAULT_DB_TIMEOUT_S = 3.0
@@ -131,7 +131,11 @@ async def claim_user_turn(
                     # Conflict on (channel, channel_user_id, external_message_id).
                     await cur.execute(
                         """
-                        SELECT id, processing_status, response_payload
+                        SELECT
+                            id,
+                            processing_status,
+                            response_payload,
+                            created_at < NOW() - INTERVAL '2 minutes' AS is_stale
                         FROM chat_logs
                         WHERE channel = %s
                           AND channel_user_id = %s
@@ -147,23 +151,68 @@ async def claim_user_turn(
 
                     status = existing["processing_status"]
                     if status == "processing":
-                        return ClaimResult(status="in_progress")
-                    if status == "completed" and existing["response_payload"] is not None:
-                        cached = ChatResponse.model_validate(existing["response_payload"])
-                        return ClaimResult(
-                            status="completed",
-                            user_log_id=int(existing["id"]),
-                            cached_response=cached.model_copy(
-                                update={"is_duplicate": True}
-                            ),
+                        if not existing["is_stale"]:
+                            return ClaimResult(status="in_progress")
+                        await cur.execute(
+                            """
+                            UPDATE chat_logs
+                            SET processing_status = 'processing',
+                                message_text = %s,
+                                created_at = NOW()
+                            WHERE id = %s
+                              AND processing_status = 'processing'
+                              AND created_at < NOW() - INTERVAL '2 minutes'
+                            RETURNING id
+                            """,
+                            (message_text, existing["id"]),
                         )
+                        reclaimed = await cur.fetchone()
+                        if reclaimed is not None:
+                            return ClaimResult(
+                                status="claimed",
+                                user_log_id=int(reclaimed["id"]),
+                            )
+                        return ClaimResult(status="in_progress")
+
+                    if status == "completed":
+                        if existing["response_payload"] is not None:
+                            cached = ChatResponse.model_validate(existing["response_payload"])
+                            return ClaimResult(
+                                status="completed",
+                                user_log_id=int(existing["id"]),
+                                cached_response=cached.model_copy(
+                                    update={"is_duplicate": True}
+                                ),
+                            )
+                        # Completed row missing cached payload; reclaim instead of permanent 409.
+                        await cur.execute(
+                            """
+                            UPDATE chat_logs
+                            SET processing_status = 'processing',
+                                message_text = %s,
+                                created_at = NOW()
+                            WHERE id = %s
+                              AND processing_status = 'completed'
+                              AND response_payload IS NULL
+                            RETURNING id
+                            """,
+                            (message_text, existing["id"]),
+                        )
+                        reclaimed = await cur.fetchone()
+                        if reclaimed is not None:
+                            return ClaimResult(
+                                status="claimed",
+                                user_log_id=int(reclaimed["id"]),
+                            )
+                        return ClaimResult(status="in_progress")
 
                     # Previous turn failed; allow a single safe reclaim.
                     await cur.execute(
                         """
                         UPDATE chat_logs
                         SET processing_status = 'processing',
-                            message_text = %s
+                            message_text = %s,
+                            created_at = NOW()
                         WHERE id = %s
                           AND processing_status = 'failed'
                         RETURNING id

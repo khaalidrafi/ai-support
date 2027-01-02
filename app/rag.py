@@ -6,6 +6,7 @@ import csv
 import hashlib
 import json
 import logging
+import math
 import os
 import re
 from dataclasses import dataclass
@@ -18,6 +19,7 @@ from app.schemas import IngestFileResult
 
 logger = logging.getLogger(__name__)
 
+EMBEDDING_DIMENSIONS = 768
 MAX_CHUNK_CHARS = 1200
 RRF_K = 60
 HYBRID_TOP_K = 5
@@ -107,8 +109,19 @@ def get_catalog_csv_path() -> Path:
 
 
 def format_vector(vector: list[float]) -> str:
-    """Serialize a float list into pgvector's text literal format."""
-    return "[" + ",".join(f"{value:.8f}" for value in vector) + "]"
+    """Validate 768 finite numbers and serialize into pgvector's text literal format."""
+    if len(vector) != EMBEDDING_DIMENSIONS:
+        raise ValueError(
+            f"Expected {EMBEDDING_DIMENSIONS} embedding dimensions, got {len(vector)}"
+        )
+    if not all(
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+        for value in vector
+    ):
+        raise ValueError("Embedding vector must contain only finite numbers")
+    return "[" + ",".join(f"{float(value):.8f}" for value in vector) + "]"
 
 
 def content_hash(text: str) -> str:
@@ -329,7 +342,10 @@ async def retrieve_context(query: str) -> RetrievedContext:
             min_similarity=get_min_similarity(),
         )
     except Exception as exc:
-        logger.warning("Embedding lookup skipped, continuing with keyword RAG: %s", exc)
+        logger.warning(
+            "Embedding lookup skipped, continuing with keyword RAG: %s",
+            db.mask_phone_for_log(str(exc)),
+        )
 
     keyword_rows = await db.search_knowledge_keyword(tsquery=tsquery)
     chunks = _fuse_rrf(vector_rows=vector_rows, keyword_rows=keyword_rows)
@@ -360,12 +376,14 @@ async def run_ingestion(
     products_upserted = 0
     file_results: list[IngestFileResult] = []
 
+    # Validate requested KB filenames BEFORE mutating product rows.
+    kb_files = list_kb_files(get_kb_dir(), filenames) if target in ("kb", "all") else []
+
     if target in ("products", "all"):
         rows = load_products_csv(get_catalog_csv_path())
         products_upserted = await db.upsert_products(rows)
 
     if target in ("kb", "all"):
-        kb_files = list_kb_files(get_kb_dir(), filenames)
         for path in kb_files:
             try:
                 text = path.read_text(encoding="utf-8")
@@ -412,13 +430,14 @@ async def run_ingestion(
                     )
                 )
             except Exception as exc:
-                logger.error("KB ingestion failed for %s: %s", path.name, exc)
+                safe_error = db.mask_phone_for_log(str(exc))
+                logger.error("KB ingestion failed for %s: %s", path.name, safe_error)
                 file_results.append(
                     IngestFileResult(
                         source_filename=path.name,
                         status="failed",
                         chunks_written=0,
-                        error=str(exc),
+                        error=safe_error,
                     )
                 )
 
