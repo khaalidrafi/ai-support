@@ -19,18 +19,24 @@ export type EscalationReason =
   | 'order_verification_failed'
   | 'system_timeout_fallback';
 
+export type WebMcpPermissionScope = 'cart' | 'checkout' | 'preferences' | 'proof';
+
 export interface WebMcpToolSchema {
   name: string;
   description: string;
   inputSchema: Record<string, unknown>;
   annotations?: {
     readOnlyHint?: boolean;
+    permissionScope?: WebMcpPermissionScope;
   };
 }
 
 export interface WebMcpToolCall {
   name: string;
   arguments: Record<string, unknown>;
+  requires_permission?: boolean;
+  permission_scope?: WebMcpPermissionScope | null;
+  summary?: string;
 }
 
 export interface WebMcpToolResult {
@@ -44,9 +50,19 @@ export interface WebMcpActivityEntry {
   name: string;
   args: Record<string, unknown>;
   ok: boolean;
+  denied?: boolean;
+  permissionScope?: WebMcpPermissionScope | null;
   durationMs: number;
   result: Record<string, unknown>;
   timestamp: string;
+}
+
+export interface PendingWebMcpPermission {
+  id: string;
+  externalId: string;
+  message: string;
+  calls: WebMcpToolCall[];
+  scopes: WebMcpPermissionScope[];
 }
 
 export interface ChatRequest {

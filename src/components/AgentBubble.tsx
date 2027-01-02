@@ -8,10 +8,16 @@ import {
   MessageSquare,
   Minus,
   RotateCcw,
+  ShieldAlert,
   Wrench,
   X,
 } from 'lucide-react';
-import type { ChatLogEntry, WebMcpActivityEntry } from '../types';
+import type {
+  ChatLogEntry,
+  PendingWebMcpPermission,
+  WebMcpActivityEntry,
+  WebMcpPermissionScope,
+} from '../types';
 import type { ActiveView } from '../webmcp/modelContext';
 import { SUPPORT_SCENARIOS, WEBMCP_SCENARIOS } from './scenarios';
 
@@ -36,11 +42,16 @@ interface AgentBubbleProps {
   draft: string;
   toolActivity: WebMcpActivityEntry[];
   activeToolCount: number;
+  pendingPermission: PendingWebMcpPermission | null;
+  grantedScopes: WebMcpPermissionScope[];
   onOpenChange: (open: boolean) => void;
   onDraftChange: (value: string) => void;
   onSend: (message: string) => void;
   onClearError: () => void;
   onReset: () => void;
+  onApprovePermission: (alwaysForScopes: boolean) => void;
+  onDenyPermission: () => void;
+  onResetPermissions: () => void;
 }
 
 function summarizeRecord(value: Record<string, unknown>, maxLen = 96): string {
@@ -59,11 +70,16 @@ export function AgentBubble({
   draft,
   toolActivity,
   activeToolCount,
+  pendingPermission,
+  grantedScopes,
   onOpenChange,
   onDraftChange,
   onSend,
   onClearError,
   onReset,
+  onApprovePermission,
+  onDenyPermission,
+  onResetPermissions,
 }: AgentBubbleProps) {
   const [promptsOpen, setPromptsOpen] = useState(true);
   const endRef = useRef<HTMLDivElement>(null);
@@ -163,12 +179,23 @@ export function AgentBubble({
         </div>
       </div>
 
-      {/* Quiet session metadata strip */}
+      {/* Quiet session metadata + permissions strip */}
       <div className="flex items-center justify-between gap-2 px-4 py-2 bg-surface border-b border-border text-[11px] text-ink-muted shrink-0">
         <span className="font-mono tabular-nums truncate">
           {channelUserId} · {sessionId}
         </span>
-        <span className="whitespace-nowrap shrink-0">History persists across tabs</span>
+        {grantedScopes.length > 0 ? (
+          <button
+            type="button"
+            onClick={onResetPermissions}
+            className="text-accent hover:text-accent-hover underline underline-offset-2 whitespace-nowrap shrink-0"
+            title="Reset granted WebMCP action permissions back to Ask every time"
+          >
+            Allowed: {grantedScopes.join(', ')} (reset)
+          </button>
+        ) : (
+          <span className="whitespace-nowrap shrink-0">Actions ask first</span>
+        )}
       </div>
 
       {/* Scrollable timeline */}
@@ -278,7 +305,61 @@ export function AgentBubble({
           </div>
         )}
 
-        {loading && (
+        {pendingPermission && (
+          <div
+            role="alertdialog"
+            aria-label="Approve WebMCP action"
+            className="p-3.5 bg-amber-50 border border-amber-200 rounded-xl space-y-2.5 text-xs"
+          >
+            <div className="flex items-center gap-1.5 font-semibold text-amber-900">
+              <ShieldAlert className="w-4 h-4 text-warn shrink-0" aria-hidden="true" />
+              <span>Permission required</span>
+            </div>
+            <p className="text-[11px] text-amber-900/90 leading-relaxed">
+              The assistant wants to perform {pendingPermission.calls.length === 1 ? 'this action' : 'these actions'} on the page:
+            </p>
+            <ul className="space-y-1.5">
+              {pendingPermission.calls.map((call, idx) => (
+                <li
+                  key={`${call.name}-${idx}`}
+                  className="px-2.5 py-2 bg-white border border-amber-200/80 rounded-lg space-y-0.5"
+                >
+                  <div className="font-medium text-ink">
+                    {call.summary || call.name}
+                  </div>
+                  <div className="font-mono text-[10px] text-ink-muted truncate">
+                    {call.name}({summarizeRecord(call.arguments, 80)})
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => onApprovePermission(false)}
+                className="px-3 py-1.5 text-[11px] font-semibold text-white bg-accent hover:bg-accent-hover rounded-md transition-colors"
+              >
+                Allow once
+              </button>
+              <button
+                type="button"
+                onClick={() => onApprovePermission(true)}
+                className="px-3 py-1.5 text-[11px] font-medium text-ink bg-white border border-border-strong hover:bg-surface rounded-md transition-colors"
+              >
+                Always allow ({pendingPermission.scopes.join(', ')})
+              </button>
+              <button
+                type="button"
+                onClick={onDenyPermission}
+                className="px-2.5 py-1.5 text-[11px] font-medium text-danger hover:underline underline-offset-2"
+              >
+                Deny
+              </button>
+            </div>
+          </div>
+        )}
+
+        {loading && !pendingPermission && (
           <div className="flex flex-col items-start">
             <span className="text-[11px] text-ink-muted mb-1">AI Support · Working</span>
             <div className="w-52 bg-surface border border-border rounded-xl px-3.5 py-3 space-y-2">

@@ -3,11 +3,12 @@
  * Installs a tiny in-page fallback when the browser does not expose document.modelContext natively.
  */
 
-import type { WebMcpToolResult, WebMcpToolSchema } from '../types';
+import type { WebMcpPermissionScope, WebMcpToolResult, WebMcpToolSchema } from '../types';
 
 export type ActiveView = 'demo' | 'playground' | 'control' | 'proof' | 'products' | 'policies' | 'orders';
 
 export const ALLOWED_WEBMCP_TOOL_NAMES = [
+  // Read-only tools (auto-approved)
   'navigate_to',
   'highlight_section',
   'show_product',
@@ -17,9 +18,28 @@ export const ALLOWED_WEBMCP_TOOL_NAMES = [
   'set_playground_sort',
   'compare_playground_products',
   'open_playground_checkout',
+  'reset_playground_filters',
+  // Action tools (gated by WebMCP permission prompt or session grant)
+  'add_to_playground_cart',
+  'remove_from_playground_cart',
+  'clear_playground_cart',
+  'apply_playground_promo',
+  'fill_playground_checkout',
+  'update_demo_preferences',
+  'run_proof_check',
 ] as const;
 
 export type AllowedWebMcpToolName = (typeof ALLOWED_WEBMCP_TOOL_NAMES)[number];
+
+export const TOOL_PERMISSION_SCOPES: Partial<Record<AllowedWebMcpToolName, WebMcpPermissionScope>> = {
+  add_to_playground_cart: 'cart',
+  remove_from_playground_cart: 'cart',
+  clear_playground_cart: 'cart',
+  apply_playground_promo: 'cart',
+  fill_playground_checkout: 'checkout',
+  update_demo_preferences: 'preferences',
+  run_proof_check: 'proof',
+};
 
 const ALLOWED_TOOL_SET = new Set<string>(ALLOWED_WEBMCP_TOOL_NAMES);
 
@@ -97,8 +117,11 @@ function createInPageFallback(): ModelContextLike {
 
   return {
     registerTool(tool: RegisteredWebMcpTool, options?: RegisterToolOptions) {
-      if (!ALLOWED_TOOL_SET.has(tool.name) || tool.annotations?.readOnlyHint !== true) {
-        throw new Error(`Rejected non-allowlisted or non-readOnly WebMCP tool: ${tool.name}`);
+      if (!ALLOWED_TOOL_SET.has(tool.name)) {
+        throw new Error(`Rejected non-allowlisted WebMCP tool: ${tool.name}`);
+      }
+      if (tool.annotations?.readOnlyHint !== true && !tool.annotations?.permissionScope) {
+        throw new Error(`Write WebMCP tool must declare permissionScope: ${tool.name}`);
       }
       if (options?.signal?.aborted) {
         return;
@@ -119,18 +142,23 @@ function createInPageFallback(): ModelContextLike {
 
     getTools(): WebMcpToolSchema[] {
       return Array.from(registry.values())
-        .filter((tool) => ALLOWED_TOOL_SET.has(tool.name) && tool.annotations?.readOnlyHint === true)
+        .filter((tool) => ALLOWED_TOOL_SET.has(tool.name))
         .map((tool) => ({
           name: tool.name,
           description: tool.description,
           inputSchema: tool.inputSchema,
-          annotations: { readOnlyHint: true },
+          annotations: {
+            readOnlyHint: tool.annotations?.readOnlyHint === true,
+            ...(tool.annotations?.permissionScope
+              ? { permissionScope: tool.annotations.permissionScope }
+              : {}),
+          },
         }));
     },
 
     async executeTool(name: string, input: unknown): Promise<unknown> {
       const tool = registry.get(name);
-      if (!tool || !ALLOWED_TOOL_SET.has(name) || tool.annotations?.readOnlyHint !== true) {
+      if (!tool || !ALLOWED_TOOL_SET.has(name)) {
         throw new Error(`Tool is not registered or not allowlisted: ${name}`);
       }
       const parsed = parseInputObject(input);
@@ -153,26 +181,28 @@ export function ensureDocumentModelContext(): ModelContextLike {
 
 /**
  * Discover active tools via document.modelContext.getTools() and keep only allowlisted
- * read-only schemas safe to send to the backend.
+ * schemas (both read-only and permission-scoped action tools) safe to share with the backend.
  */
 export async function discoverAllowlistedTools(): Promise<WebMcpToolSchema[]> {
   const ctx = ensureDocumentModelContext();
   const discovered = await ctx.getTools();
   if (!Array.isArray(discovered)) return [];
   return discovered
-    .filter(
-      (tool) =>
-        tool &&
-        typeof tool.name === 'string' &&
-        ALLOWED_TOOL_SET.has(tool.name) &&
-        tool.annotations?.readOnlyHint === true,
-    )
-    .map((tool) => ({
-      name: tool.name,
-      description: String(tool.description ?? '').slice(0, 300),
-      inputSchema: isPlainRecord(tool.inputSchema) ? tool.inputSchema : { type: 'object' },
-      annotations: { readOnlyHint: true },
-    }));
+    .filter((tool) => tool && typeof tool.name === 'string' && ALLOWED_TOOL_SET.has(tool.name))
+    .map((tool) => {
+      const fallbackScope = TOOL_PERMISSION_SCOPES[tool.name as AllowedWebMcpToolName];
+      const isReadOnly = tool.annotations?.readOnlyHint === true && !fallbackScope;
+      const scope = tool.annotations?.permissionScope ?? fallbackScope;
+      return {
+        name: tool.name,
+        description: String(tool.description ?? '').slice(0, 300),
+        inputSchema: isPlainRecord(tool.inputSchema) ? tool.inputSchema : { type: 'object' },
+        annotations: {
+          readOnlyHint: isReadOnly,
+          ...(scope ? { permissionScope: scope } : {}),
+        },
+      };
+    });
 }
 
 /**

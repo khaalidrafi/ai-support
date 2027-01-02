@@ -15,7 +15,15 @@ export interface WebMcpScenario {
     | 'search_playground_catalog'
     | 'set_playground_sort'
     | 'compare_playground_products'
-    | 'open_playground_checkout';
+    | 'open_playground_checkout'
+    | 'reset_playground_filters'
+    | 'add_to_playground_cart'
+    | 'remove_from_playground_cart'
+    | 'clear_playground_cart'
+    | 'apply_playground_promo'
+    | 'fill_playground_checkout'
+    | 'update_demo_preferences'
+    | 'run_proof_check';
   description: string;
   message: string;
 }
@@ -61,16 +69,10 @@ export const SUPPORT_SCENARIOS: SupportScenario[] = [
 
 export const WEBMCP_SCENARIOS: WebMcpScenario[] = [
   {
-    label: 'Show Earbuds',
-    tool: 'show_product',
-    description: 'Opens the verified product card modal for EAR-BT-101.',
-    message: 'Show me the SoundPeak Wireless Earbuds product card.',
-  },
-  {
-    label: 'Tour ROI',
-    tool: 'highlight_section',
-    description: 'Scrolls down and highlights the interactive ROI calculator.',
-    message: 'Highlight the ROI calculator section so I can estimate monthly savings.',
+    label: 'Go Home',
+    tool: 'navigate_to',
+    description: 'Returns from any tab straight back to Live Demo.',
+    message: 'Take me back home.',
   },
   {
     label: 'Open Proof Suite',
@@ -79,27 +81,39 @@ export const WEBMCP_SCENARIOS: WebMcpScenario[] = [
     message: 'Open the Proof Suite tab.',
   },
   {
-    label: 'Prefill COD',
-    tool: 'prefill_demo_query',
-    description: 'Drafts a cash-on-delivery question right into the composer.',
-    message: 'Prefill the chat box with: Do you offer cash on delivery?',
+    label: 'Tour ROI',
+    tool: 'highlight_section',
+    description: 'Scrolls down and highlights the interactive ROI calculator.',
+    message: 'Highlight the ROI calculator section so I can estimate monthly savings.',
   },
   {
-    label: 'Filter Power',
-    tool: 'filter_playground_category',
-    description: 'Opens Playground and filters the store to Power items.',
-    message: 'Filter the playground to Power products.',
+    label: 'Add to Bag',
+    tool: 'add_to_playground_cart',
+    description: 'Permission-gated action adding 2 power banks to mock bag.',
+    message: 'Add 2 VoltCore power banks to my bag.',
+  },
+  {
+    label: 'Apply DHAKA10',
+    tool: 'apply_playground_promo',
+    description: 'Permission-gated promo code in mock checkout.',
+    message: 'Apply promo code DHAKA10 at checkout.',
   },
   {
     label: 'Compare Two',
     tool: 'compare_playground_products',
     description: 'Compares earbuds and power bank side by side in Playground.',
-    message: 'Compare SoundPeak Wireless Earbuds and VoltCore 20000mAh Power Bank in the playground.',
+    message: 'Compare SoundPeak earbuds and VoltCore power bank.',
   },
   {
-    label: 'Mock Checkout',
-    tool: 'open_playground_checkout',
-    description: 'Opens Playground checkout and sets delivery outside Dhaka.',
-    message: 'Open the mock checkout in the playground for outside Dhaka.',
+    label: 'Friendly Tone',
+    tool: 'update_demo_preferences',
+    description: 'Permission-gated update to live demo tone and reply length.',
+    message: 'Make your replies friendly and short.',
+  },
+  {
+    label: 'Show Earbuds',
+    tool: 'show_product',
+    description: 'Opens the verified product card modal for EAR-BT-101.',
+    message: 'Show me the SoundPeak Wireless Earbuds product card.',
   },
 ];

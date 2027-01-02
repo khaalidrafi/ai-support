@@ -26,6 +26,13 @@ export interface PlaygroundCartItem {
   qty: number;
 }
 
+export interface PlaygroundCheckoutDraft {
+  customerName: string;
+  phone: string;
+  address: string;
+  paymentMethod: 'COD' | 'bKash' | 'Card';
+}
+
 export interface PlaygroundStateProps {
   baseProducts: ProductItem[];
   category: PlaygroundCategory;
@@ -34,6 +41,8 @@ export interface PlaygroundStateProps {
   compareSkus: string[];
   deliveryZone: DeliveryZone;
   cart: PlaygroundCartItem[];
+  appliedPromo: string | null;
+  checkoutDraft: PlaygroundCheckoutDraft;
   loading: boolean;
   onCategoryChange: (cat: PlaygroundCategory) => void;
   onSearchChange: (q: string) => void;
@@ -41,6 +50,8 @@ export interface PlaygroundStateProps {
   onCompareChange: (skus: string[]) => void;
   onDeliveryZoneChange: (zone: DeliveryZone) => void;
   onCartChange: (cart: PlaygroundCartItem[]) => void;
+  onAppliedPromoChange: (code: string | null) => void;
+  onCheckoutDraftChange: (draft: PlaygroundCheckoutDraft) => void;
   onAskAgent: (prompt: string) => void;
   onShowProduct: (product: ProductItem) => void;
 }
@@ -76,6 +87,8 @@ export function PlaygroundView({
   compareSkus,
   deliveryZone,
   cart,
+  appliedPromo,
+  checkoutDraft,
   loading,
   onCategoryChange,
   onSearchChange,
@@ -83,16 +96,13 @@ export function PlaygroundView({
   onCompareChange,
   onDeliveryZoneChange,
   onCartChange,
+  onAppliedPromoChange,
+  onCheckoutDraftChange,
   onAskAgent,
   onShowProduct,
 }: PlaygroundStateProps) {
   const [promoInput, setPromoInput] = useState('');
-  const [appliedPromo, setAppliedPromo] = useState<string | null>(null);
   const [promoError, setPromoError] = useState<string | null>(null);
-  const [customerName, setCustomerName] = useState('Nadia Rahman');
-  const [phone, setPhone] = useState('01711000111');
-  const [address, setAddress] = useState('Road 11, Dhanmondi, Dhaka');
-  const [paymentMethod, setPaymentMethod] = useState<'COD' | 'bKash' | 'Card'>('COD');
   const [mockOrderId, setMockOrderId] = useState<string | null>(null);
 
   const allProducts = useMemo(() => buildPlaygroundCatalog(baseProducts), [baseProducts]);
@@ -179,7 +189,7 @@ export function PlaygroundView({
       return;
     }
     setPromoError(null);
-    setAppliedPromo(code);
+    onAppliedPromoChange(code);
   };
 
   const handlePlaceMockOrder = (e: React.FormEvent) => {
@@ -604,22 +614,28 @@ export function PlaygroundView({
               </div>
               <input
                 type="text"
-                value={customerName}
-                onChange={(e) => setCustomerName(e.target.value)}
+                value={checkoutDraft.customerName}
+                onChange={(e) =>
+                  onCheckoutDraftChange({ ...checkoutDraft, customerName: e.target.value })
+                }
                 placeholder="Full name"
                 className="w-full h-9 px-3 text-xs bg-surface border border-border rounded-lg text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               />
               <input
                 type="text"
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
+                value={checkoutDraft.phone}
+                onChange={(e) =>
+                  onCheckoutDraftChange({ ...checkoutDraft, phone: e.target.value })
+                }
                 placeholder="01XXXXXXXXX"
                 className="w-full h-9 px-3 text-xs font-mono bg-surface border border-border rounded-lg text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               />
               <input
                 type="text"
-                value={address}
-                onChange={(e) => setAddress(e.target.value)}
+                value={checkoutDraft.address}
+                onChange={(e) =>
+                  onCheckoutDraftChange({ ...checkoutDraft, address: e.target.value })
+                }
                 placeholder="Delivery address"
                 className="w-full h-9 px-3 text-xs bg-surface border border-border rounded-lg text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               />
@@ -628,9 +644,11 @@ export function PlaygroundView({
                   <button
                     key={method}
                     type="button"
-                    onClick={() => setPaymentMethod(method)}
+                    onClick={() =>
+                      onCheckoutDraftChange({ ...checkoutDraft, paymentMethod: method })
+                    }
                     className={`h-8 text-xs font-medium rounded-md border transition-colors ${
-                      paymentMethod === method
+                      checkoutDraft.paymentMethod === method
                         ? 'bg-accent-soft border-accent text-accent'
                         : 'bg-canvas border-border text-ink-secondary hover:text-ink'
                     }`}
@@ -644,7 +662,7 @@ export function PlaygroundView({
                 disabled={cartLines.length === 0}
                 className="w-full h-10 text-xs font-semibold text-white bg-accent hover:bg-accent-hover rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                Place mock order ({paymentMethod})
+                Place mock order ({checkoutDraft.paymentMethod})
               </button>
             </form>
 

@@ -2,7 +2,9 @@ import {
   ArrowRight,
   ArrowUpDown,
   Compass,
+  Eraser,
   FileText,
+  FlaskConical,
   Layers,
   MessageSquare,
   Scale,
@@ -10,6 +12,9 @@ import {
   ShieldCheck,
   ShoppingBag,
   SlidersHorizontal,
+  Sparkles,
+  Tag,
+  Trash2,
   Wrench,
 } from 'lucide-react';
 import type { ChatLogEntry, WebMcpActivityEntry } from '../types';
@@ -33,6 +38,14 @@ const TOOL_ICON_MAP = {
   set_playground_sort: ArrowUpDown,
   compare_playground_products: Scale,
   open_playground_checkout: ShoppingBag,
+  reset_playground_filters: Eraser,
+  add_to_playground_cart: ShoppingBag,
+  remove_from_playground_cart: Trash2,
+  clear_playground_cart: Trash2,
+  apply_playground_promo: Tag,
+  fill_playground_checkout: FileText,
+  update_demo_preferences: Sparkles,
+  run_proof_check: FlaskConical,
 };
 
 export function DemoStage({

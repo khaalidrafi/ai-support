@@ -16,14 +16,25 @@ import { ClientBriefSection } from './components/ClientBriefSection';
 import { buildMarkdownReport, ReportModal } from './components/ReportModal';
 import { ControlPanelView } from './components/ControlPanelView';
 import { ProductPreviewModal } from './components/ProductPreviewModal';
-import { PlaygroundView, type PlaygroundCartItem } from './playground/PlaygroundView';
-import type { DeliveryZone, PlaygroundCategory, PlaygroundSort } from './playground/mockStoreData';
+import {
+  PlaygroundView,
+  type PlaygroundCartItem,
+  type PlaygroundCheckoutDraft,
+} from './playground/PlaygroundView';
+import {
+  PLAYGROUND_PROMO_CODES,
+  type DeliveryZone,
+  type PlaygroundCategory,
+  type PlaygroundSort,
+} from './playground/mockStoreData';
 import heroDarkStudio from './assets/images/hero_dark_studio_1798879183822.jpg';
 import {
   ALLOWED_WEBMCP_TOOL_NAMES,
+  TOOL_PERMISSION_SCOPES,
   discoverAllowlistedTools,
   executeModelContextTool,
   type ActiveView,
+  type AllowedWebMcpToolName,
 } from './webmcp/modelContext';
 import { useWebMcpTools } from './webmcp/useWebMcpTools';
 import type {
@@ -33,11 +44,17 @@ import type {
   ChatResponse,
   ConfigResponse,
   LanguageCode,
+  LanguageMode,
   LockedSafetySpec,
   LockoutState,
+  PendingWebMcpPermission,
   ProductItem,
   ProofCheckResult,
+  ReplyLength,
+  ReplyTone,
   WebMcpActivityEntry,
+  WebMcpPermissionScope,
+  WebMcpToolCall,
   WebMcpToolResult,
 } from './types';
 
@@ -108,6 +125,8 @@ export default function App() {
   const [toolActivity, setToolActivity] = useState<WebMcpActivityEntry[]>([]);
   const [activeToolCount, setActiveToolCount] = useState(0);
   const [bubbleOpen, setBubbleOpen] = useState(false);
+  const [pendingPermission, setPendingPermission] = useState<PendingWebMcpPermission | null>(null);
+  const [grantedScopes, setGrantedScopes] = useState<WebMcpPermissionScope[]>([]);
 
   // Isolated Playground sandbox state (remove alongside src/playground/ when deploying Control Panel)
   const [pgCategory, setPgCategory] = useState<PlaygroundCategory>('All');
@@ -116,25 +135,94 @@ export default function App() {
   const [pgCompareSkus, setPgCompareSkus] = useState<string[]>([]);
   const [pgDeliveryZone, setPgDeliveryZone] = useState<DeliveryZone>('dhaka');
   const [pgCart, setPgCart] = useState<PlaygroundCartItem[]>([{ sku: 'EAR-BT-101', qty: 1 }]);
+  const [pgAppliedPromo, setPgAppliedPromo] = useState<string | null>(null);
+  const [pgCheckoutDraft, setPgCheckoutDraft] = useState<PlaygroundCheckoutDraft>({
+    customerName: 'Nadia Rahman',
+    phone: '01711000111',
+    address: 'Road 11, Dhanmondi, Dhaka',
+    paymentMethod: 'COD',
+  });
 
   const handlePrefillQuery = useCallback((query: string) => {
     setChatDraft(query);
     setBubbleOpen(true);
   }, []);
 
-  useWebMcpTools({
-    products: catalog.products,
-    onNavigate: setView,
-    onShowProduct: setPreviewProduct,
-    onPrefillQuery: handlePrefillQuery,
-    playground: {
-      onFilterCategory: setPgCategory,
-      onSearchCatalog: setPgSearch,
-      onSetSort: setPgSort,
-      onCompareProducts: setPgCompareSkus,
-      onSetDeliveryZone: setPgDeliveryZone,
+  const handleUpdatePreferencesViaTool = useCallback(
+    async (patch: {
+      reply_tone?: ReplyTone;
+      reply_length?: ReplyLength;
+      language_mode?: LanguageMode;
+    }) => {
+      if (!agentConfig) return false;
+      const next: AgentConfig = { ...agentConfig, ...patch };
+      const res = await fetch('/api/config', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(next),
+      });
+      if (!res.ok) return false;
+      const data = (await res.json()) as ConfigResponse;
+      setAgentConfig(data.config);
+      setLockedSafety(data.locked);
+      return true;
     },
-  });
+    [agentConfig],
+  );
+
+  const handleResetPlaygroundFilters = useCallback(() => {
+    setPgCategory('All');
+    setPgSearch('');
+    setPgSort('featured');
+    setPgCompareSkus([]);
+  }, []);
+
+  const handleAddToPlaygroundCart = useCallback((sku: string, qty: number) => {
+    setPgCart((prev) => {
+      const existing = prev.find((item) => item.sku === sku);
+      if (existing) {
+        return prev.map((item) =>
+          item.sku === sku ? { ...item, qty: Math.min(9, item.qty + qty) } : item,
+        );
+      }
+      return [...prev, { sku, qty: Math.min(9, Math.max(1, qty)) }];
+    });
+  }, []);
+
+  const handleRemoveFromPlaygroundCart = useCallback((sku: string) => {
+    setPgCart((prev) => prev.filter((item) => item.sku !== sku));
+  }, []);
+
+  const handleClearPlaygroundCart = useCallback(() => {
+    setPgCart([]);
+    setPgAppliedPromo(null);
+  }, []);
+
+  const handleApplyPlaygroundPromo = useCallback((code: string) => {
+    const normalized = code.trim().toUpperCase();
+    if (!PLAYGROUND_PROMO_CODES[normalized]) return false;
+    setPgAppliedPromo(normalized);
+    return true;
+  }, []);
+
+  const handleFillPlaygroundCheckout = useCallback(
+    (patch: {
+      customerName?: string;
+      phone?: string;
+      address?: string;
+      paymentMethod?: 'COD' | 'bKash' | 'Card';
+      deliveryZone?: DeliveryZone;
+    }) => {
+      if (patch.deliveryZone) setPgDeliveryZone(patch.deliveryZone);
+      setPgCheckoutDraft((prev) => ({
+        customerName: patch.customerName ?? prev.customerName,
+        phone: patch.phone ?? prev.phone,
+        address: patch.address ?? prev.address,
+        paymentMethod: patch.paymentMethod ?? prev.paymentMethod,
+      }));
+    },
+    [],
+  );
 
   useEffect(() => {
     let active = true;
@@ -199,9 +287,93 @@ export default function App() {
     fetchThread(channelUserId, sessionId);
   }, [channelUserId, sessionId, fetchThread]);
 
+  const finalizeToolHop = useCallback(
+    async (
+      message: string,
+      externalId: string,
+      calls: WebMcpToolCall[],
+      denied: boolean,
+    ) => {
+      const toolResults: WebMcpToolResult[] = [];
+      const newActivity: WebMcpActivityEntry[] = [];
+      for (const call of calls.slice(0, 4)) {
+        const safeArgs =
+          call.arguments && typeof call.arguments === 'object' && !Array.isArray(call.arguments)
+            ? call.arguments
+            : {};
+        const scope =
+          call.permission_scope ?? TOOL_PERMISSION_SCOPES[call.name as AllowedWebMcpToolName] ?? null;
+
+        if (denied) {
+          toolResults.push({
+            name: call.name,
+            ok: false,
+            result: { denied_by_user: true, error: 'User declined permission for this action.' },
+          });
+          newActivity.push({
+            id: `tool-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            name: call.name,
+            args: safeArgs,
+            ok: false,
+            denied: true,
+            permissionScope: scope,
+            durationMs: 1,
+            result: { denied_by_user: true },
+            timestamp: new Date().toISOString(),
+          });
+          continue;
+        }
+
+        const started = performance.now();
+        const result = await executeModelContextTool(call.name, safeArgs);
+        const durationMs = Math.max(1, Math.round(performance.now() - started));
+        toolResults.push(result);
+        newActivity.push({
+          id: `tool-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          name: call.name,
+          args: safeArgs,
+          ok: result.ok,
+          permissionScope: scope,
+          durationMs,
+          result: result.result,
+          timestamp: new Date().toISOString(),
+        });
+      }
+      setToolActivity((prev) => [...prev, ...newActivity].slice(-16));
+
+      // Hop 2: feed bounded, untrusted tool outputs back once for the final reply.
+      const followUpRes = await fetch('/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          session_id: sessionId,
+          channel_user_id: channelUserId,
+          channel: 'telegram',
+          external_message_id: externalId,
+          message,
+          tool_results: toolResults,
+        }),
+      });
+      const followUpData = (await followUpRes.json()) as {
+        response?: ChatResponse;
+        lockout?: LockoutState;
+        error?: string;
+      };
+      if (!followUpRes.ok || !followUpData.response) {
+        throw new Error(followUpData.error || `Tool feedback failed (${followUpRes.status})`);
+      }
+      setLastResponse(followUpData.response);
+      if (followUpData.lockout) setLockout(followUpData.lockout);
+      setLastSent({ message, externalId });
+      await fetchThread(channelUserId, sessionId);
+    },
+    [channelUserId, sessionId, fetchThread],
+  );
+
   const sendMessage = useCallback(
     async (message: string, replayExternalId?: string) => {
       setError(null);
+      setPendingPermission(null);
       setLoading(true);
       const externalId =
         replayExternalId ?? `msg-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -240,54 +412,34 @@ export default function App() {
           : [];
 
         if (pendingCalls.length > 0 && !replayExternalId) {
-          const toolResults: WebMcpToolResult[] = [];
-          const newActivity: WebMcpActivityEntry[] = [];
-          for (const call of pendingCalls.slice(0, 4)) {
-            const started = performance.now();
-            const safeArgs =
-              call.arguments && typeof call.arguments === 'object' && !Array.isArray(call.arguments)
-                ? call.arguments
-                : {};
-            const result = await executeModelContextTool(call.name, safeArgs);
-            const durationMs = Math.max(1, Math.round(performance.now() - started));
-            toolResults.push(result);
-            newActivity.push({
-              id: `tool-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-              name: call.name,
-              args: safeArgs,
-              ok: result.ok,
-              durationMs,
-              result: result.result,
-              timestamp: new Date().toISOString(),
-            });
-          }
-          setToolActivity((prev) => [...prev, ...newActivity].slice(-12));
+          const scopesNeeded = Array.from(
+            new Set(
+              pendingCalls
+                .map(
+                  (call) =>
+                    call.permission_scope ??
+                    TOOL_PERMISSION_SCOPES[call.name as AllowedWebMcpToolName] ??
+                    null,
+                )
+                .filter((scope): scope is WebMcpPermissionScope => scope !== null),
+            ),
+          );
+          const ungrantedScopes = scopesNeeded.filter((scope) => !grantedScopes.includes(scope));
 
-          // Hop 2: feed bounded, untrusted tool outputs back once for the final reply.
-          const followUpRes = await fetch('/api/chat', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              session_id: sessionId,
-              channel_user_id: channelUserId,
-              channel: 'telegram',
-              external_message_id: externalId,
+          if (ungrantedScopes.length > 0) {
+            setPendingPermission({
+              id: `perm-${Date.now()}`,
+              externalId,
               message,
-              tool_results: toolResults,
-            }),
-          });
-          const followUpData = (await followUpRes.json()) as {
-            response?: ChatResponse;
-            lockout?: LockoutState;
-            error?: string;
-          };
-          if (!followUpRes.ok || !followUpData.response) {
-            throw new Error(followUpData.error || `Tool feedback failed (${followUpRes.status})`);
+              calls: pendingCalls.slice(0, 4),
+              scopes: ungrantedScopes,
+            });
+            setBubbleOpen(true);
+            setLoading(false);
+            return;
           }
-          setLastResponse(followUpData.response);
-          if (followUpData.lockout) setLockout(followUpData.lockout);
-          setLastSent({ message, externalId });
-          await fetchThread(channelUserId, sessionId);
+
+          await finalizeToolHop(message, externalId, pendingCalls, false);
           return;
         }
 
@@ -301,8 +453,42 @@ export default function App() {
         setLoading(false);
       }
     },
-    [channelUserId, sessionId, fetchThread],
+    [channelUserId, sessionId, fetchThread, finalizeToolHop, grantedScopes],
   );
+
+  const handleApprovePermission = useCallback(
+    async (alwaysForScopes: boolean) => {
+      if (!pendingPermission) return;
+      const current = pendingPermission;
+      setPendingPermission(null);
+      if (alwaysForScopes && current.scopes.length > 0) {
+        setGrantedScopes((prev) => Array.from(new Set([...prev, ...current.scopes])));
+      }
+      setLoading(true);
+      try {
+        await finalizeToolHop(current.message, current.externalId, current.calls, false);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Failed to execute approved action.');
+      } finally {
+        setLoading(false);
+      }
+    },
+    [pendingPermission, finalizeToolHop],
+  );
+
+  const handleDenyPermission = useCallback(async () => {
+    if (!pendingPermission) return;
+    const current = pendingPermission;
+    setPendingPermission(null);
+    setLoading(true);
+    try {
+      await finalizeToolHop(current.message, current.externalId, current.calls, true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to report denied action.');
+    } finally {
+      setLoading(false);
+    }
+  }, [pendingPermission, finalizeToolHop]);
 
   const handleReset = useCallback(async () => {
     setError(null);
@@ -372,6 +558,28 @@ export default function App() {
     },
     [channelUserId, sessionId, fetchThread],
   );
+
+  useWebMcpTools({
+    products: catalog.products,
+    onNavigate: setView,
+    onShowProduct: setPreviewProduct,
+    onPrefillQuery: handlePrefillQuery,
+    onUpdatePreferences: handleUpdatePreferencesViaTool,
+    onRunProofCheck: (checkId) => void runProofCheck(checkId),
+    playground: {
+      onFilterCategory: setPgCategory,
+      onSearchCatalog: setPgSearch,
+      onSetSort: setPgSort,
+      onCompareProducts: setPgCompareSkus,
+      onSetDeliveryZone: setPgDeliveryZone,
+      onResetFilters: handleResetPlaygroundFilters,
+      onAddToCart: handleAddToPlaygroundCart,
+      onRemoveFromCart: handleRemoveFromPlaygroundCart,
+      onClearCart: handleClearPlaygroundCart,
+      onApplyPromo: handleApplyPlaygroundPromo,
+      onFillCheckout: handleFillPlaygroundCheckout,
+    },
+  });
 
   const runAllProofChecks = useCallback(
     async (includeModelChecks: boolean) => {
@@ -664,6 +872,8 @@ export default function App() {
             compareSkus={pgCompareSkus}
             deliveryZone={pgDeliveryZone}
             cart={pgCart}
+            appliedPromo={pgAppliedPromo}
+            checkoutDraft={pgCheckoutDraft}
             loading={loading}
             onCategoryChange={setPgCategory}
             onSearchChange={setPgSearch}
@@ -671,6 +881,8 @@ export default function App() {
             onCompareChange={setPgCompareSkus}
             onDeliveryZoneChange={setPgDeliveryZone}
             onCartChange={setPgCart}
+            onAppliedPromoChange={setPgAppliedPromo}
+            onCheckoutDraftChange={setPgCheckoutDraft}
             onAskAgent={handleLaunchFromSubView}
             onShowProduct={setPreviewProduct}
           />
@@ -755,11 +967,16 @@ export default function App() {
         draft={chatDraft}
         toolActivity={toolActivity}
         activeToolCount={activeToolCount}
+        pendingPermission={pendingPermission}
+        grantedScopes={grantedScopes}
         onOpenChange={setBubbleOpen}
         onDraftChange={setChatDraft}
         onSend={(msg) => void sendMessage(msg)}
         onClearError={() => setError(null)}
         onReset={() => void handleReset()}
+        onApprovePermission={(always) => void handleApprovePermission(always)}
+        onDenyPermission={() => void handleDenyPermission()}
+        onResetPermissions={() => setGrantedScopes([])}
       />
     </div>
   );

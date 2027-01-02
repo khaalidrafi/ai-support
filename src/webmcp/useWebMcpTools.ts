@@ -1,5 +1,10 @@
 import { useEffect, useRef } from 'react';
-import type { ProductItem } from '../types';
+import type {
+  LanguageMode,
+  ProductItem,
+  ReplyLength,
+  ReplyTone,
+} from '../types';
 import {
   ALLOWED_SECTION_IDS,
   ALLOWED_SECTION_VIEW_MAP,
@@ -15,6 +20,18 @@ export interface PlaygroundToolHandlers {
   onSetSort: (sort: 'featured' | 'price_asc' | 'price_desc' | 'stock_desc') => void;
   onCompareProducts: (skus: string[]) => void;
   onSetDeliveryZone: (zone: 'dhaka' | 'outside_dhaka') => void;
+  onResetFilters: () => void;
+  onAddToCart: (sku: string, qty: number) => void;
+  onRemoveFromCart: (sku: string) => void;
+  onClearCart: () => void;
+  onApplyPromo: (code: string) => boolean;
+  onFillCheckout: (patch: {
+    customerName?: string;
+    phone?: string;
+    address?: string;
+    paymentMethod?: 'COD' | 'bKash' | 'Card';
+    deliveryZone?: 'dhaka' | 'outside_dhaka';
+  }) => void;
 }
 
 interface UseWebMcpToolsParams {
@@ -22,6 +39,12 @@ interface UseWebMcpToolsParams {
   onNavigate: (view: ActiveView) => void;
   onShowProduct: (product: ProductItem) => void;
   onPrefillQuery: (query: string) => void;
+  onUpdatePreferences?: (patch: {
+    reply_tone?: ReplyTone;
+    reply_length?: ReplyLength;
+    language_mode?: LanguageMode;
+  }) => Promise<boolean>;
+  onRunProofCheck?: (checkId: string) => void;
   playground?: PlaygroundToolHandlers;
 }
 
@@ -29,18 +52,30 @@ const HIGHLIGHT_DURATION_MS = 2600;
 const MAX_PREFILL_LENGTH = 2000;
 const PLAYGROUND_CATEGORIES = new Set(['All', 'Audio', 'Power', 'Accessories', 'Bags', 'Home']);
 const PLAYGROUND_SORTS = new Set(['featured', 'price_asc', 'price_desc', 'stock_desc']);
+const VALID_PROOF_IDS = new Set([
+  'injection-defense',
+  'lockout-enforcement',
+  'idempotent-replay',
+  'curl-guard',
+  'verified-order',
+  'bangla-delivery',
+]);
 
 export function useWebMcpTools({
   products,
   onNavigate,
   onShowProduct,
   onPrefillQuery,
+  onUpdatePreferences,
+  onRunProofCheck,
   playground,
 }: UseWebMcpToolsParams) {
   const productsRef = useRef(products);
   const navigateRef = useRef(onNavigate);
   const showProductRef = useRef(onShowProduct);
   const prefillRef = useRef(onPrefillQuery);
+  const updatePrefsRef = useRef(onUpdatePreferences);
+  const runProofRef = useRef(onRunProofCheck);
   const playgroundRef = useRef(playground);
   const highlightTimerRef = useRef<number | null>(null);
   const lastHighlightedRef = useRef<HTMLElement | null>(null);
@@ -57,6 +92,12 @@ export function useWebMcpTools({
   useEffect(() => {
     prefillRef.current = onPrefillQuery;
   }, [onPrefillQuery]);
+  useEffect(() => {
+    updatePrefsRef.current = onUpdatePreferences;
+  }, [onUpdatePreferences]);
+  useEffect(() => {
+    runProofRef.current = onRunProofCheck;
+  }, [onRunProofCheck]);
   useEffect(() => {
     playgroundRef.current = playground;
   }, [playground]);
@@ -371,7 +412,244 @@ export function useWebMcpTools({
         },
         { signal },
       );
+
+      ctx.registerTool(
+        {
+          name: 'reset_playground_filters',
+          description: 'Clear Playground category, search, sort, and comparison selections.',
+          annotations: { readOnlyHint: true },
+          inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+          execute: async () => {
+            navigateRef.current('playground');
+            playgroundRef.current?.onResetFilters();
+            await new Promise<void>((r) => window.requestAnimationFrame(() => r()));
+            await new Promise<void>((r) => window.requestAnimationFrame(() => r()));
+            applyHighlight('playground-catalog-section');
+            return { ok: true, view: 'playground', reset: true };
+          },
+        },
+        { signal },
+      );
+
+      ctx.registerTool(
+        {
+          name: 'add_to_playground_cart',
+          description: 'Add a mock product (SKU + qty 1-9) to the Playground shopping bag (permission required).',
+          annotations: { readOnlyHint: false, permissionScope: 'cart' },
+          inputSchema: {
+            type: 'object',
+            properties: {
+              sku: { type: 'string' },
+              qty: { type: 'integer', minimum: 1, maximum: 9 },
+            },
+            required: ['sku'],
+            additionalProperties: false,
+          },
+          execute: async (input) => {
+            const sku = typeof input.sku === 'string' ? input.sku.trim().toUpperCase() : '';
+            if (!sku) return { ok: false, error: 'SKU is required.' };
+            const qty = Math.min(9, Math.max(1, Math.round(Number(input.qty ?? 1) || 1)));
+            navigateRef.current('playground');
+            playgroundRef.current?.onAddToCart(sku, qty);
+            await new Promise<void>((r) => window.requestAnimationFrame(() => r()));
+            await new Promise<void>((r) => window.requestAnimationFrame(() => r()));
+            applyHighlight('playground-checkout-section');
+            return { ok: true, view: 'playground', sku, qty };
+          },
+        },
+        { signal },
+      );
+
+      ctx.registerTool(
+        {
+          name: 'remove_from_playground_cart',
+          description: 'Remove a SKU from the Playground mock bag (permission required).',
+          annotations: { readOnlyHint: false, permissionScope: 'cart' },
+          inputSchema: {
+            type: 'object',
+            properties: { sku: { type: 'string' } },
+            required: ['sku'],
+            additionalProperties: false,
+          },
+          execute: async (input) => {
+            const sku = typeof input.sku === 'string' ? input.sku.trim().toUpperCase() : '';
+            if (!sku) return { ok: false, error: 'SKU is required.' };
+            navigateRef.current('playground');
+            playgroundRef.current?.onRemoveFromCart(sku);
+            await new Promise<void>((r) => window.requestAnimationFrame(() => r()));
+            await new Promise<void>((r) => window.requestAnimationFrame(() => r()));
+            applyHighlight('playground-checkout-section');
+            return { ok: true, view: 'playground', removed_sku: sku };
+          },
+        },
+        { signal },
+      );
+
+      ctx.registerTool(
+        {
+          name: 'clear_playground_cart',
+          description: 'Empty all items from the Playground mock bag (permission required).',
+          annotations: { readOnlyHint: false, permissionScope: 'cart' },
+          inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+          execute: async () => {
+            navigateRef.current('playground');
+            playgroundRef.current?.onClearCart();
+            await new Promise<void>((r) => window.requestAnimationFrame(() => r()));
+            await new Promise<void>((r) => window.requestAnimationFrame(() => r()));
+            applyHighlight('playground-checkout-section');
+            return { ok: true, view: 'playground', cleared: true };
+          },
+        },
+        { signal },
+      );
+
+      ctx.registerTool(
+        {
+          name: 'apply_playground_promo',
+          description: 'Apply promo code DHAKA10 or FREESHIP in Playground checkout (permission required).',
+          annotations: { readOnlyHint: false, permissionScope: 'cart' },
+          inputSchema: {
+            type: 'object',
+            properties: { code: { type: 'string' } },
+            required: ['code'],
+            additionalProperties: false,
+          },
+          execute: async (input) => {
+            const code = typeof input.code === 'string' ? input.code.trim().toUpperCase() : '';
+            navigateRef.current('playground');
+            const ok = playgroundRef.current?.onApplyPromo(code) ?? false;
+            await new Promise<void>((r) => window.requestAnimationFrame(() => r()));
+            await new Promise<void>((r) => window.requestAnimationFrame(() => r()));
+            applyHighlight('playground-checkout-section');
+            return ok
+              ? { ok: true, view: 'playground', code }
+              : { ok: false, error: `Unknown promo code: ${code}. Valid codes: DHAKA10, FREESHIP.` };
+          },
+        },
+        { signal },
+      );
+
+      ctx.registerTool(
+        {
+          name: 'fill_playground_checkout',
+          description: 'Fill mock checkout fields (name, phone, address, payment_method, delivery_zone) in Playground (permission required).',
+          annotations: { readOnlyHint: false, permissionScope: 'checkout' },
+          inputSchema: {
+            type: 'object',
+            properties: {
+              customer_name: { type: 'string' },
+              phone: { type: 'string' },
+              address: { type: 'string' },
+              payment_method: { type: 'string', enum: ['COD', 'bKash', 'Card'] },
+              delivery_zone: { type: 'string', enum: ['dhaka', 'outside_dhaka'] },
+            },
+            additionalProperties: false,
+          },
+          execute: async (input) => {
+            navigateRef.current('playground');
+            const pm =
+              input.payment_method === 'bKash' || input.payment_method === 'Card' || input.payment_method === 'COD'
+                ? input.payment_method
+                : undefined;
+            const zone =
+              input.delivery_zone === 'outside_dhaka' || input.delivery_zone === 'dhaka'
+                ? input.delivery_zone
+                : undefined;
+            playgroundRef.current?.onFillCheckout({
+              ...(typeof input.customer_name === 'string' ? { customerName: input.customer_name.slice(0, 80) } : {}),
+              ...(typeof input.phone === 'string' ? { phone: input.phone.slice(0, 20) } : {}),
+              ...(typeof input.address === 'string' ? { address: input.address.slice(0, 160) } : {}),
+              ...(pm ? { paymentMethod: pm } : {}),
+              ...(zone ? { deliveryZone: zone } : {}),
+            });
+            await new Promise<void>((r) => window.requestAnimationFrame(() => r()));
+            await new Promise<void>((r) => window.requestAnimationFrame(() => r()));
+            applyHighlight('playground-checkout-section');
+            return { ok: true, view: 'playground', filled: true };
+          },
+        },
+        { signal },
+      );
     }
+
+    ctx.registerTool(
+      {
+        name: 'update_demo_preferences',
+        description: 'Update in-memory demo reply_tone, reply_length, or language_mode in Control Panel (permission required).',
+        annotations: { readOnlyHint: false, permissionScope: 'preferences' },
+        inputSchema: {
+          type: 'object',
+          properties: {
+            reply_tone: { type: 'string', enum: ['professional', 'friendly', 'concise'] },
+            reply_length: { type: 'string', enum: ['short', 'balanced', 'detailed'] },
+            language_mode: { type: 'string', enum: ['auto', 'bn_preferred', 'en_preferred'] },
+          },
+          additionalProperties: false,
+        },
+        execute: async (input) => {
+          const patch: {
+            reply_tone?: ReplyTone;
+            reply_length?: ReplyLength;
+            language_mode?: LanguageMode;
+          } = {};
+          if (
+            input.reply_tone === 'professional' ||
+            input.reply_tone === 'friendly' ||
+            input.reply_tone === 'concise'
+          ) {
+            patch.reply_tone = input.reply_tone;
+          }
+          if (
+            input.reply_length === 'short' ||
+            input.reply_length === 'balanced' ||
+            input.reply_length === 'detailed'
+          ) {
+            patch.reply_length = input.reply_length;
+          }
+          if (
+            input.language_mode === 'auto' ||
+            input.language_mode === 'bn_preferred' ||
+            input.language_mode === 'en_preferred'
+          ) {
+            patch.language_mode = input.language_mode;
+          }
+          if (Object.keys(patch).length === 0) {
+            return { ok: false, error: 'No valid preference fields provided.' };
+          }
+          const ok = (await updatePrefsRef.current?.(patch)) ?? false;
+          return ok
+            ? { ok: true, updated: Object.keys(patch).join(', ') }
+            : { ok: false, error: 'Could not update demo preferences.' };
+        },
+      },
+      { signal },
+    );
+
+    ctx.registerTool(
+      {
+        name: 'run_proof_check',
+        description: 'Open Proof Suite and run an automated verification check (permission required).',
+        annotations: { readOnlyHint: false, permissionScope: 'proof' },
+        inputSchema: {
+          type: 'object',
+          properties: {
+            check_id: { type: 'string', enum: [...VALID_PROOF_IDS] },
+          },
+          required: ['check_id'],
+          additionalProperties: false,
+        },
+        execute: async (input) => {
+          const checkId = typeof input.check_id === 'string' ? input.check_id.trim() : '';
+          if (!VALID_PROOF_IDS.has(checkId)) {
+            return { ok: false, error: 'Unknown proof check_id.' };
+          }
+          navigateRef.current('proof');
+          runProofRef.current?.(checkId);
+          return { ok: true, view: 'proof', check_id: checkId, started: true };
+        },
+      },
+      { signal },
+    );
 
     return () => {
       controller.abort();
